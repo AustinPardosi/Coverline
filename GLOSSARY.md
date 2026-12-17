@@ -86,7 +86,10 @@ The sum of a policy's charges, reversals and return premiums: the full-term pric
 _Avoid_: written premium, earned premium to date
 
 **Earned premium**:
-The premium for days actually covered. On a cancelled policy it equals the policy premium.
+The premium for days actually covered, as of a date. On a cancelled policy, or once its term is over, it equals the policy premium.
+
+**Unearned premium**:
+The policy premium less the earned premium, as of a date: cover still to give, and exactly what a cancellation on that date would return.
 
 **Balance**:
 What the customer owes on one policy: positive is amount due, negative is credit. A balance belongs to a policy, never to a customer.
@@ -124,3 +127,7 @@ _Avoid_: invoice, ledger (internal word)
 
 **Trace**:
 The explanation behind one statement line: its formula, the transaction that caused it and the payment or refund behind it.
+
+**Reconciliation**:
+Checking every payment and refund against Stripe: status, amount, and the statement lines that status should have posted. A row Stripe moved on without telling us (a missed webhook) is repaired by applying Stripe's state the webhook's way.
+_Avoid_: sync

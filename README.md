@@ -143,6 +143,8 @@ Rule of thumb: every day earlier adds $5.00, and every day later takes $5.00 off
 - **Preview, then confirm** on every money action
 - **Trace drawer** on every statement line
 - **Integration log** of every Stripe and Mailtrap call, with **Replay**
+- **Stripe reconciliation:** every payment and refund checked against Stripe (status, amount, the ledger lines it should have posted); a missed webhook is repaired with one click, the webhook's own way
+- **Earned premium report:** policy premium, earned and unearned for the whole book as of any date, each figure with its formula
 - **Documents** tab: PDFs, email status, **Check emails**, **Resend**
 - **Email to action** (AI): a note becomes a pre-filled form
 - **New scenario policy**: a fresh, fully paid demo copy
@@ -457,9 +459,9 @@ Rules that matter are enforced as low in the stack as possible, so a bug in one 
 ## Testing
 
 ```text
-src/domain/__tests__        64 tests   engine + money: every golden number, exact to the cent
+src/domain/__tests__        72 tests   engine + money + earned premium: every golden number, exact to the cent
 src/lib/__tests__           13 tests   formatting (cents, signs, UTC dates, Stripe dashboard links)
-src/server/**/__tests__    117 tests   services on a real Postgres 18 (Docker); Stripe, Mailtrap and OpenRouter faked at the boundary
+src/server/**/__tests__    124 tests   services on a real Postgres 18 (Docker); Stripe, Mailtrap and OpenRouter faked at the boundary
 ```
 
 The spec's **golden numbers** are asserted exactly. A few of them:
@@ -475,6 +477,7 @@ The spec's **golden numbers** are asserted exactly. A few of them:
 | Refund allocation, payments 365000 / 153000, refund 400000 | 365000, then 35000 |
 | Full statement | 10 lines, running balance ends at 0 |
 | **Rounding property:** every cancel date in a 365-day and a 366-day term | charged − returned = earned, every time |
+| **Earned premium property:** every day of a 365-day and a 366-day term | unearned as of that day = what a cancellation that day returns |
 
 Service tests run against a real Postgres, not mocks, so the trigger, the partial unique indexes and the row locks are exercised for real. Dedicated tests write straight to the database to prove the trigger refuses `UPDATE`/`DELETE` and the indexes refuse a second charge, payment line or reversal, and another holds a policy lock open to prove a second action waits. The tests are written test-first, one red-to-green slice at a time, with expected values taken from the spec rather than computed by the code under test.
 
@@ -543,7 +546,8 @@ npm run typecheck && npm run lint
 | One product, rated by a fixed table | Rating isn't the point of Track 1 | Versioned rating tables per state and class; each coverage row already stores the rating version it was priced with |
 | Each policy has its own balance | Matches how a statement is read | A customer-level account across policies |
 | Side effects run after commit in the same request | Enough at this volume, and every call is logged | An outbox table and a queue for emails, refunds and webhooks |
-| A signed single-column ledger | Easy to read and to trace | Full double entry (premium receivable, unearned premium, cash), plus a daily job that reconciles Stripe balance transactions against the ledger |
+| A signed single-column ledger | Easy to read and to trace | Full double entry (premium receivable, unearned premium, cash). The earned premium report already computes the unearned figure that account would hold |
+| Reconciliation runs when the broker clicks it | One Stripe read per row is cheap at this size, and a person decides each repair | A scheduled run that alerts on a mismatch, and matching Stripe balance transactions to payouts |
 
 **Out of scope:** claims, renewals, commissions, underwriting, and ACH returns or disputes after a payment succeeded.
 
