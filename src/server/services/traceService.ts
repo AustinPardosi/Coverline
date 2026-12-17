@@ -55,7 +55,7 @@ export function traceStatement(ws: PolicyWorkspace, audience: Audience): Trace[]
         if (!c) break;
         title = broker ? `${name} premium reversed` : `Earlier ${name} charge taken back`;
         sentence = `Takes back the earlier ${name} charge for ${formatDate(c.from)} to ${formatDate(c.to)} (${c.coveredDays} days) in full.`;
-        formula = `−(${formatFormula(c)}) = ${formatMoney(amount)}`;
+        formula = `${formatFormula(c, line.type)} = ${formatMoney(amount)}`;
         break;
       case "return_premium": {
         if (!c || c.chargedCents === undefined) break;

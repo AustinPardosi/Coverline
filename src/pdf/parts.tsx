@@ -10,7 +10,7 @@ export const money = (cents: Cents, signed = false) => ascii(formatMoney(cents, 
 
 export type Insured = { legalName: string; addressLine1?: string | null; city?: string | null; state?: string | null; postalCode?: string | null };
 export type Head = { policyNumber: string; transactionDisplayId: string; recordedAt: Date; insured: Insured };
-export type Line = { description: string; calc: Calc | null; amountCents: Cents };
+export type Line = { description: string; calc: Calc | null; amountCents: Cents; type?: string }; // type: a reversal's formula is −(…)
 
 // Design-system colours: ink, ink-muted, brand teal, line, marigold.
 const C = { ink: "#16201f", muted: "#5b6461", brand: "#155a52", line: "#dcd6c9", marigold: "#e8a33d" };
@@ -84,7 +84,7 @@ export function Lines({ lines, totalLabel, totalCents }: { lines: Line[]; totalL
         <View key={l.description} style={s.row} wrap={false}>
           <View style={s.grow}>
             <Text>{l.description}</Text>
-            {l.calc && <Text style={s.muted}>{ascii(formatFormula(l.calc))}</Text>}
+            {l.calc && <Text style={s.muted}>{ascii(formatFormula(l.calc, l.type))}</Text>}
           </View>
           <Text style={s.amount}>{money(l.amountCents, true)}</Text>
         </View>

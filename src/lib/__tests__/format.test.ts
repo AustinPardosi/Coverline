@@ -24,6 +24,11 @@ describe("formatFormula: how a premium line was computed", () => {
     expect(formatFormula({ annualPremiumCents: 182500, coveredDays: 306, termDays: 365, from: "2027-03-01", to: "2028-01-01" })).toBe("$1,825.00 × 306 ÷ 365");
   });
 
+  it("a reversal is minus the charge it takes back, wherever it is shown (preview and trace)", () => {
+    expect(formatFormula({ annualPremiumCents: 182500, coveredDays: 306, termDays: 365, from: "2027-03-01", to: "2028-01-01" }, "premium_reversal")).toBe("−($1,825.00 × 306 ÷ 365)");
+    expect(formatFormula({ annualPremiumCents: 182500, coveredDays: 306, termDays: 365, from: "2027-03-01", to: "2028-01-01" }, "premium_charge")).toBe("$1,825.00 × 306 ÷ 365");
+  });
+
   it("a return premium is minus (charged − earned)", () => {
     expect(formatFormula({ annualPremiumCents: 365000, coveredDays: 181, termDays: 365, from: "2027-01-01", to: "2027-07-01", chargedCents: 365000 })).toBe(
       "−($3,650.00 − $3,650.00 × 181 ÷ 365)",

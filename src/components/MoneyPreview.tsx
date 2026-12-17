@@ -15,7 +15,7 @@ export function MoneyPreview({ preview }: { preview: Preview }) {
             <span>
               {line.description}
               <span className="block font-mono text-xs text-ink-muted">
-                {formatFormula(line.calc)} · effective {formatDate(line.effectiveDate)}
+                {formatFormula(line.calc, line.type)} · effective {formatDate(line.effectiveDate)}
               </span>
             </span>
             <Money cents={line.amountCents} signed />

@@ -42,10 +42,11 @@ export function formatMoment(at: Date): string {
   return `${new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short", hourCycle: "h23", timeZone: "UTC" }).format(at)} UTC`;
 }
 
-/** How a premium line was computed, as the broker reads it. A return premium is −(charged − earned). */
-export function formatFormula(calc: Calc): string {
+/** How a premium line was computed, as the broker reads it. A reversal is −(the charge it takes back); a return premium is −(charged − earned). */
+export function formatFormula(calc: Calc, type?: string): string {
   const earned = `${formatMoney(calc.annualPremiumCents)} × ${calc.coveredDays} ÷ ${calc.termDays}`;
-  return calc.chargedCents === undefined ? earned : `−(${formatMoney(calc.chargedCents)} − ${earned})`;
+  if (calc.chargedCents !== undefined) return `−(${formatMoney(calc.chargedCents)} − ${earned})`;
+  return type === "premium_reversal" ? `−(${earned})` : earned;
 }
 
 /** A Stripe test-mode object in the dashboard. Stripe redirects /test/... to the signed-in sandbox (checked 2026-12-18). */

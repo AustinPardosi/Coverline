@@ -203,6 +203,7 @@ describe("endorsements and the cancellation notice (T2 to T4)", () => {
     const text = await textOf(doc.id);
     expect(text).toContain("Cyber Liability's effective date is corrected from Mar 1, 2027 to Feb 22, 2027");
     expect(text).toContain("-$1,530.00"); // the reversal, with an ASCII minus: the built-in font has no "−"
+    expect(text).toContain("-($1,825.00 × 306 ÷ 365)"); // its formula carries the minus too
     expect(text).toContain("+$1,565.00");
     expect(text).toContain("+$35.00");
   });
