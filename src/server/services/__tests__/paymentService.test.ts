@@ -107,7 +107,7 @@ describe("handleStripeEvent", () => {
     const event = stripeEvent("evt_1", "payment_intent.succeeded", stripe.pay(sessionId).id);
 
     await handleStripeEvent(event, { stripe });
-    expect(await handleStripeEvent(event, { stripe })).toEqual({ status: 200, outcome: "processed" });
+    expect(await handleStripeEvent(event, { stripe })).toEqual({ status: 200, outcome: "processed", duplicate: true });
 
     expect(await paymentLines()).toHaveLength(1);
     expect(await inbound()).toEqual([["evt_1", "processed", 2]]);
@@ -329,7 +329,7 @@ describe("integration log", () => {
     const before = (await workspace()).statement;
     const [event] = await listIntegrationEvents({ direction: "inbound" });
 
-    expect(await replayEvent(event.id, { stripe })).toEqual({ status: 200, outcome: "processed" });
+    expect(await replayEvent(event.id, { stripe })).toEqual({ status: 200, outcome: "processed", duplicate: true });
 
     expect((await workspace()).statement).toEqual(before);
     expect(await inbound()).toEqual([["evt_1", "processed", 2]]);
