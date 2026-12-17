@@ -49,7 +49,7 @@ npm run db:generate  # drizzle-kit generate
 npm run db:migrate   # apply migrations (drizzle.config.ts: process.loadEnvFile('.env.local'), DATABASE_URL_UNPOOLED)
 npm run db:seed      # tsx --env-file=.env.local ...: demo users, Acme Robotics, scenario policy (real Stripe test payments, no emails)
 npm run db:reset     # TRUNCATE ... RESTART IDENTITY CASCADE, then seed
-stripe listen --forward-to localhost:3000/api/webhooks/stripe
+npm run stripe:listen  # stripe listen --events <the 9 webhook events> --forward-to localhost:3000/api/webhooks/stripe (CLI 1.56 requires --events)
 ```
 
 Env lives in `.env.local` only. Scripts load it with Node's `--env-file` / `process.loadEnvFile`; do not add dotenv.

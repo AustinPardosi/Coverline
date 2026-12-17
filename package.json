@@ -14,7 +14,8 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:seed": "tsx --env-file=.env.local src/server/db/seed.ts",
-    "db:reset": "tsx --env-file=.env.local src/server/db/reset.ts && npm run db:seed"
+    "db:reset": "tsx --env-file=.env.local src/server/db/reset.ts && npm run db:seed",
+    "stripe:listen": "stripe listen --events checkout.session.completed,checkout.session.expired,payment_intent.processing,payment_intent.succeeded,payment_intent.payment_failed,payment_intent.canceled,refund.created,refund.updated,refund.failed --forward-to localhost:3000/api/webhooks/stripe"
   },
   "dependencies": {
     "@vercel/functions": "^4.0.3",

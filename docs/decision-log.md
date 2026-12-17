@@ -2,6 +2,15 @@
 
 Newest at the top. Times are local (WIB, UTC+7). Entries marked "planning" were made on 2026-12-17 while writing the spec, before the 48-hour trial window started; their exact times were not recorded.
 
+## 2026-12-17 22:13 · The Checkout Session carries `metadata.payment_id` too
+The spec names `payment_intent_data.metadata.payment_id`. The session itself also gets `metadata.payment_id`, so a `checkout.session.*` event that beats our save of the session ID still finds its payment, the same rule as every other Stripe object.
+
+## 2026-12-17 22:13 · A Checkout Session Stripe never answered cancels its payment
+If creating the session fails, the payment row (already `open`) becomes `canceled` and the policyholder sees "Stripe did not answer, so nothing was charged. Try again." The next click is a new row and a new key. If Stripe did create the session, it expires and its event finds the row by metadata: `already_applied`.
+
+## 2026-12-17 22:13 · A handled webhook event is never set back to `error`
+A duplicate delivery of a handled event that then fails (Stripe down on retrieve) returns 500 but leaves the stored outcome as it was, so the integration log never shows a handled event as failed.
+
 ## 2026-12-17 21:52 · Idempotency keys carry the row's UUID
 The spec's keys were `${displayId}:${action}` (`PAY-000001:create`). Stripe keeps a key for 24 hours and replays the first response for it, or errors when the parameters differ, and a key must be unique within the account. Dev and production share one Stripe sandbox and both start their sequences at 1, and `db:reset` restarts them, so `PAY-000001:create` would come back with another database's PaymentIntent. Keys are now `${displayId}:${action}:${row uuid}`: still readable in the Stripe dashboard, unique across databases and resets, and the same for every retry of one row.
 
