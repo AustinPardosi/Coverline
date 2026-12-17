@@ -4,7 +4,7 @@ import { daysBetween, formatDay, termEnd } from "./dates";
 import { InvalidCoverageError, InvalidDateError, PendingPaymentError, PolicyNotActiveError, SameDateError } from "./errors";
 import { proRata } from "./money";
 import { RATING_V1, RATING_VERSION } from "./rating";
-import type { Coverage, CoverageCode, Cents, IsoDate, LedgerEntry, NewCoverage, Plan, PlannedEntry, PolicyState, Refund, StatementRow } from "./types";
+import type { Coverage, CoverageCode, Cents, IsoDate, LedgerEntry, NewCoverage, Payment, Plan, PlannedEntry, PolicyState, Refund, StatementRow } from "./types";
 
 const sum = (entries: { amountCents: Cents }[]) => entries.reduce((total, e) => total + e.amountCents, 0);
 const later = (a: IsoDate, b: IsoDate) => (a > b ? a : b);
@@ -142,6 +142,12 @@ export function planCancellation(s: PolicyState, input: { cancelDate: IsoDate })
   const netCents = sum(entries);
   const refundCents = refundable(sum(s.entries) + netCents, s.refunds);
   return { entries, newCoverages: [], supersedeCoverageIds: [], netCents, refundCents };
+}
+
+/** Amount due minus payments still pending, so nobody pays twice. Never below 0. */
+export function payableNowCents(s: { entries: { amountCents: Cents }[]; payments: Pick<Payment, "amountCents" | "status">[] }): Cents {
+  const pending = sum(s.payments.filter((p) => p.status === "pending"));
+  return Math.max(0, sum(s.entries) - pending);
 }
 
 /** Credit minus refunds still pending: what "Refund credit" may send back. */

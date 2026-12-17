@@ -1,7 +1,7 @@
 // Golden numbers: CLAUDE.md "Golden numbers" and SPEC "Testing". Policy CVL-2027-000001,
 // term 2027-01-01 to 2028-01-01 (365 days). Amounts in cents.
 import { describe, expect, it } from "vitest";
-import { buildStatement, planAddCoverage, planCancellation, planCorrection, planIssue, planRefundAllocation, refundableCreditCents } from "../engine";
+import { buildStatement, payableNowCents, planAddCoverage, planCancellation, planCorrection, planIssue, planRefundAllocation, refundableCreditCents } from "../engine";
 import { InvalidCoverageError, InvalidDateError, PendingPaymentError, PolicyNotActiveError, SameDateError } from "../errors";
 import { proRata } from "../money";
 import type { Cents, CoverageCode, PaymentStatus, Plan, PolicyState, RefundStatus } from "../types";
@@ -453,5 +453,32 @@ describe("rounding property: charged - returned = earned, for every cancel date"
       expect(plan.entries.every((e) => e.amountCents < 0)).toBe(true); // a zero return posts no line
       previousEarned = earned;
     });
+  });
+});
+
+describe("payableNowCents: amount due minus payments still pending", () => {
+  it("is the amount due when nothing is pending", () => {
+    expect(payableNowCents(new Book().state)).toBe(365000);
+  });
+
+  it("a pending payment for the whole amount leaves nothing to pay", () => {
+    const book = new Book();
+    book.pay("pending");
+    expect(payableNowCents(book.state)).toBe(0);
+  });
+
+  it("open, failed and canceled attempts do not count; only pending ones do", () => {
+    const book = new Book();
+    book.pay("open");
+    book.pay("failed");
+    book.pay("canceled");
+    book.pay("pending", 100000);
+    expect(payableNowCents(book.state)).toBe(265000);
+  });
+
+  it("a credit is nothing to pay", () => {
+    const book = scenario();
+    book.post(planCorrection(book.state, { coverageId: book.coverage("CYBER").id, newEffectiveDate: "2027-03-08" }));
+    expect(payableNowCents(book.state)).toBe(0);
   });
 });
