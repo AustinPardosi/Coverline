@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { CancelPendingPaymentButton } from "@/components/CancelPendingPaymentButton";
 import { Money } from "@/components/Money";
 import { PolicyTimeline } from "@/components/PolicyTimeline";
 import { StatementTable } from "@/components/StatementTable";
@@ -7,7 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DEMO_PASSWORD } from "@/lib/demo";
-import { formatDate } from "@/lib/format";
+import { formatDate, formatMoment } from "@/lib/format";
 import { requireRole } from "@/server/auth/guards";
 import { getPolicyWorkspace } from "@/server/services/policyService";
 
@@ -100,6 +101,50 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
               ))}
             </TableBody>
           </Table>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>
+            Payments <span className="text-sm font-normal text-muted-foreground">· payable now <Money cents={ws.payableNowCents} /></span>
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          {ws.payments.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No payments yet.</p>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Payment</TableHead>
+                  <TableHead>Method</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead className="text-right">Amount</TableHead>
+                  <TableHead>Started</TableHead>
+                  <TableHead>Stripe said</TableHead>
+                  <TableHead />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {ws.payments.map((p) => (
+                  <TableRow key={p.id}>
+                    <TableCell className="font-mono">{p.displayId}</TableCell>
+                    <TableCell>{p.method === "us_bank_account" ? "Bank" : "Card"}</TableCell>
+                    <TableCell>
+                      <StatusBadge status={p.status} />
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <Money cents={p.amountCents} />
+                    </TableCell>
+                    <TableCell className="text-sm text-muted-foreground">{formatMoment(p.createdAt)}</TableCell>
+                    <TableCell className="max-w-xs text-sm whitespace-normal text-muted-foreground">{p.failureMessage ?? ""}</TableCell>
+                    <TableCell>{p.status === "pending" && p.method === "us_bank_account" && <CancelPendingPaymentButton paymentId={p.id} />}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
         </CardContent>
       </Card>
 
