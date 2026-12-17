@@ -2,6 +2,9 @@
 
 Newest at the top. Times are local (WIB, UTC+7). Entries marked "planning" were made on 2026-12-17 while writing the spec, before the 48-hour trial window started; their exact times were not recorded.
 
+## 2026-12-17 23:17 · Endorsements need a reason
+The spec lists `reason` as an input of every endorsement. Confirm refuses an empty one ("Give a reason; it is kept on the timeline."), so every T2+ on the timeline says why it happened. Preview does not need it.
+
 ## 2026-12-17 22:44 · A bank payment Stripe never answered stays open
 A card session nobody saw only expires, so a failed create cancels its card payment. A confirmed bank PaymentIntent can still collect money even if its answer was lost, so the bank payment row stays `open` and its webhook finds it by metadata. The policyholder is told it may show up shortly; paying again meanwhile can only overpay, which becomes a credit.
 
