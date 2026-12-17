@@ -1,14 +1,14 @@
 // Service seam: card payments and the Stripe webhook pipeline, on the Neon test branch with a fake Stripe.
 import { hash } from "bcryptjs";
 import { beforeEach, describe, expect, it } from "vitest";
-import { NotFoundError, NothingToPayError } from "@/domain/errors";
+import { NotFoundError, NothingToPayError, StripeUnavailableError } from "@/domain/errors";
 import { DEMO_PASSWORD } from "@/lib/demo";
 import { db } from "@/server/db/client";
 import { users } from "@/server/db/schema";
 import { truncateAll } from "@/server/db/truncate";
 import type { StripePaymentIntent } from "@/server/integrations/stripe";
 import { handleStripeEvent, listIntegrationEvents } from "@/server/services/eventService";
-import { startCardPayment } from "@/server/services/paymentService";
+import { cancelPendingPayment, startBankPayment, startCardPayment } from "@/server/services/paymentService";
 import { getPolicyWorkspace, issuePolicy } from "@/server/services/policyService";
 import { fakeStripe, stripeEvent } from "@/server/test/fakeStripe";
 
@@ -219,5 +219,105 @@ describe("handleStripeEvent", () => {
 
     expect(await handleStripeEvent(stripeEvent("evt_2", "payment_intent.canceled", intent.id), { stripe })).toEqual({ status: 200, outcome: "processed" });
     expect((await workspace()).payments[0].status).toBe("canceled");
+  });
+});
+
+const REQUEST = { ipAddress: "203.0.113.7", userAgent: "Mozilla/5.0 (Coverline test)" };
+
+/** The policyholder clicks "Pay by bank (test)" with one of the test outcomes. */
+async function payByBank(testOutcome: "success" | "processing" | "insufficient_funds", stripe = fakeStripe()) {
+  const { paymentId, status } = await startBankPayment({ policyId, customerId, testOutcome }, { stripe, request: REQUEST });
+  return { stripe, paymentId, status, intentId: [...stripe.intents.keys()].at(-1)! };
+}
+
+describe("startBankPayment", () => {
+  it("creates and confirms a PaymentIntent exactly as specified and applies Stripe's answer at once: pending", async () => {
+    const { stripe, paymentId, status } = await payByBank("processing");
+
+    expect(status).toBe("pending");
+    expect(stripe.calls).toEqual([
+      {
+        method: "paymentIntents.create",
+        params: {
+          amount: 365000,
+          currency: "usd",
+          allowed_payment_method_types: ["us_bank_account"],
+          payment_method: "pm_usBankAccount_processing",
+          confirm: true,
+          mandate_data: { customer_acceptance: { type: "online", online: { ip_address: "203.0.113.7", user_agent: "Mozilla/5.0 (Coverline test)" } } },
+          customer: "cus_test_1",
+          metadata: { payment_id: paymentId },
+        },
+        options: { idempotencyKey: `PAY-000001:create:${paymentId}` },
+      },
+    ]);
+    const ws = await workspace();
+    expect(ws.payments).toMatchObject([{ id: paymentId, method: "us_bank_account", status: "pending", amountCents: 365000, stripePaymentIntentId: "pi_test_1" }]);
+    expect([ws.balanceCents, ws.payableNowCents]).toEqual([365000, 0]);
+    expect(await listIntegrationEvents()).toContainEqual(
+      expect.objectContaining({ direction: "outbound", type: "POST /v1/payment_intents", externalId: "pi_test_1", outcome: "processed", paymentId }),
+    );
+    await expect(payByBank("success", stripe)).rejects.toThrow(NothingToPayError); // the pending payment covers it
+  });
+
+  it("succeeds later by webhook: the processing event is already applied, the success posts one line by bank", async () => {
+    const { stripe, intentId } = await payByBank("success");
+    expect((stripe.calls[0].params as { payment_method: string }).payment_method).toBe("pm_usBankAccount_success");
+
+    expect(await handleStripeEvent(stripeEvent("evt_1", "payment_intent.processing", intentId), { stripe })).toEqual({ status: 200, outcome: "already_applied" });
+    stripe.intents.set(intentId, { ...stripe.intents.get(intentId)!, status: "succeeded", amount_received: 365000 });
+    expect(await handleStripeEvent(stripeEvent("evt_2", "payment_intent.succeeded", intentId), { stripe })).toEqual({ status: 200, outcome: "processed" });
+
+    expect(await paymentLines()).toMatchObject([{ amountCents: -365000, balanceCents: 0, description: "Payment PAY-000001 by bank" }]);
+  });
+
+  it("insufficient funds: fails later with Stripe's reason, the amount stays due and can be paid again", async () => {
+    const { stripe, intentId } = await payByBank("insufficient_funds");
+    expect((stripe.calls[0].params as { payment_method: string }).payment_method).toBe("pm_usBankAccount_insufficientFunds");
+    const reason = { code: "insufficient_funds", message: "The account has insufficient funds." } as StripePaymentIntent["last_payment_error"];
+    stripe.intents.set(intentId, { ...stripe.intents.get(intentId)!, status: "requires_payment_method", last_payment_error: reason });
+
+    await handleStripeEvent(stripeEvent("evt_1", "payment_intent.payment_failed", intentId), { stripe });
+
+    const ws = await workspace();
+    expect(ws.payments[0]).toMatchObject({ status: "failed", failureCode: "insufficient_funds", failureMessage: "The account has insufficient funds." });
+    expect([ws.balanceCents, ws.payableNowCents]).toEqual([365000, 365000]);
+    expect((await payByBank("success", stripe)).status).toBe("pending");
+  });
+
+  it("Stripe does not answer: the payment stays open, so a late webhook can still settle it", async () => {
+    const stripe = fakeStripe();
+    stripe.paymentIntents.create = async () => {
+      throw new Error("Stripe timed out");
+    };
+
+    await expect(payByBank("success", stripe)).rejects.toThrow(StripeUnavailableError);
+    const [payment] = (await workspace()).payments;
+    expect(payment.status).toBe("open");
+    expect(await listIntegrationEvents()).toContainEqual(
+      expect.objectContaining({ type: "POST /v1/payment_intents", externalId: `PAY-000001:create:${payment.id}`, outcome: "error", error: "Stripe timed out" }),
+    );
+  });
+});
+
+describe("cancelPendingPayment", () => {
+  it("cancels the PaymentIntent in Stripe and applies the answer: canceled and payable again; the webhook finds it applied", async () => {
+    const { stripe, paymentId, intentId } = await payByBank("processing");
+
+    await cancelPendingPayment(paymentId, { stripe });
+
+    expect(stripe.calls.at(-1)).toEqual({ method: "paymentIntents.cancel", params: { id: intentId }, options: { idempotencyKey: `PAY-000001:cancel:${paymentId}` } });
+    const ws = await workspace();
+    expect(ws.payments[0].status).toBe("canceled");
+    expect(ws.payableNowCents).toBe(365000);
+    expect(await listIntegrationEvents()).toContainEqual(expect.objectContaining({ type: "POST /v1/payment_intents/:id/cancel", externalId: `PAY-000001:cancel:${paymentId}`, outcome: "processed", paymentId }));
+    expect(await handleStripeEvent(stripeEvent("evt_1", "payment_intent.canceled", intentId), { stripe })).toEqual({ status: 200, outcome: "already_applied" });
+    expect(await listIntegrationEvents()).toContainEqual(expect.objectContaining({ type: "POST /v1/payment_intents", externalId: intentId, deliveryCount: 1 }));
+  });
+
+  it("refuses a payment that is not pending", async () => {
+    const { stripe, paymentId } = await checkout();
+    await expect(cancelPendingPayment(paymentId, { stripe })).rejects.toThrow(NotFoundError);
+    expect((await workspace()).payments[0].status).toBe("open");
   });
 });

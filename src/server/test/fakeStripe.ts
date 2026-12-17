@@ -43,6 +43,27 @@ export function fakeStripe({ down = false } = {}) {
       async retrieve(id: string) {
         return found(intents, id);
       },
+      /** Server-confirmed bank payment: every test bank token starts out `processing`. */
+      async create(params: Stripe.PaymentIntentCreateParams, options: Stripe.RequestOptions) {
+        calls.push({ method: "paymentIntents.create", params, options });
+        const intent: StripePaymentIntent = {
+          id: `pi_test_${intents.size + 1}`,
+          status: "processing",
+          amount: params.amount,
+          amount_received: 0,
+          currency: params.currency,
+          metadata: params.metadata as Stripe.Metadata,
+          last_payment_error: null,
+        };
+        intents.set(intent.id, intent);
+        return intent;
+      },
+      async cancel(id: string, params: Stripe.PaymentIntentCancelParams | undefined, options: Stripe.RequestOptions) {
+        calls.push({ method: "paymentIntents.cancel", params: { id, ...params }, options });
+        const intent: StripePaymentIntent = { ...found(intents, id), status: "canceled" };
+        intents.set(id, intent);
+        return intent;
+      },
     },
 
     /** What Stripe does when the customer pays in Checkout: the session completes with a PaymentIntent. */

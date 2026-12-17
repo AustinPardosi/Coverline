@@ -46,7 +46,7 @@ export class NothingToPayError extends DomainError {
 /** Stripe did not answer; nothing was charged. */
 export class StripeUnavailableError extends DomainError {
   name = "StripeUnavailableError";
-  constructor() {
-    super("Stripe did not answer, so nothing was charged. Try again.");
+  constructor(message = "Stripe did not answer, so nothing was charged. Try again.") {
+    super(message);
   }
 }

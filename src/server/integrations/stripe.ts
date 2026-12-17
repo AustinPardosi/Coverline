@@ -22,7 +22,11 @@ export type StripeGateway = StripeCustomers & {
       retrieve(id: string): Promise<StripeCheckoutSession>;
     };
   };
-  paymentIntents: { retrieve(id: string): Promise<StripePaymentIntent> };
+  paymentIntents: {
+    retrieve(id: string): Promise<StripePaymentIntent>;
+    create(params: Stripe.PaymentIntentCreateParams, options: Stripe.RequestOptions): Promise<StripePaymentIntent>;
+    cancel(id: string, params: Stripe.PaymentIntentCancelParams | undefined, options: Stripe.RequestOptions): Promise<StripePaymentIntent>;
+  };
 };
 
 /**

@@ -23,21 +23,27 @@ async function payableNow(policyId: string) {
   return payableNowCents({ entries, payments: rows });
 }
 
-/**
- * "Pay by card": an open payment row for the whole payable amount, then a fresh Checkout Session
- * carrying the row's ID. Every click is a new row, a new session and a new idempotency key.
- */
-export async function startCardPayment(input: { policyId: string; customerId: string }, deps: { stripe: StripeGateway; appUrl: string }) {
+/** The customer's own policy, its Stripe Customer, and a new open payment row for the whole payable amount. */
+async function openPayment(input: { policyId: string; customerId: string }, method: Payment["method"], stripe: StripeGateway) {
   const [policy] = UUID.test(input.policyId)
     ? await db.select().from(policies).where(and(eq(policies.id, input.policyId), eq(policies.customerId, input.customerId)))
     : [];
   if (!policy) throw new NotFoundError();
   const amountCents = await payableNow(policy.id);
   if (amountCents <= 0) throw new NothingToPayError();
-  const stripeCustomerId = await ensureStripeCustomer(policy.customerId, deps.stripe);
+  const stripeCustomerId = await ensureStripeCustomer(policy.customerId, stripe);
   if (!stripeCustomerId) throw new StripeUnavailableError();
 
-  const [payment] = await db.insert(payments).values({ policyId: policy.id, amountCents, method: "card" }).returning();
+  const [payment] = await db.insert(payments).values({ policyId: policy.id, amountCents, method }).returning();
+  return { policy, stripeCustomerId, payment, amountCents };
+}
+
+/**
+ * "Pay by card": an open payment row for the whole payable amount, then a fresh Checkout Session
+ * carrying the row's ID. Every click is a new row, a new session and a new idempotency key.
+ */
+export async function startCardPayment(input: { policyId: string; customerId: string }, deps: { stripe: StripeGateway; appUrl: string }) {
+  const { policy, stripeCustomerId, payment, amountCents } = await openPayment(input, "card", deps.stripe);
   const params = {
     mode: "payment" as const,
     allowed_payment_method_types: ["card" as const],
@@ -63,6 +69,74 @@ export async function startCardPayment(input: { policyId: string; customerId: st
   await db.update(payments).set({ stripeCheckoutSessionId: session.id, updatedAt: sql`now()` }).where(eq(payments.id, payment.id));
   await logOutbound({ provider: "stripe", type: "POST /v1/checkout/sessions", externalId: session.id, payload: { request: params, idempotencyKey: key }, paymentId: payment.id });
   return { paymentId: payment.id, url: session.url! };
+}
+
+const TEST_BANK_TOKEN = {
+  success: "pm_usBankAccount_success",
+  processing: "pm_usBankAccount_processing", // stays pending
+  insufficient_funds: "pm_usBankAccount_insufficientFunds", // fails a little later
+} as const;
+export type TestBankOutcome = keyof typeof TEST_BANK_TOKEN;
+
+/**
+ * "Pay by bank (test)": an open payment row, then a PaymentIntent created and confirmed on the server
+ * with one of Stripe's test bank tokens. Stripe answers `processing` at once, which is applied with the
+ * webhook's own function (pending); success or failure arrive later by webhook.
+ */
+export async function startBankPayment(
+  input: { policyId: string; customerId: string; testOutcome: TestBankOutcome },
+  deps: { stripe: StripeGateway; request: { ipAddress: string; userAgent: string } },
+) {
+  const { stripeCustomerId, payment, amountCents } = await openPayment(input, "us_bank_account", deps.stripe);
+  const params = {
+    amount: amountCents,
+    currency: "usd",
+    allowed_payment_method_types: ["us_bank_account" as const],
+    payment_method: TEST_BANK_TOKEN[input.testOutcome],
+    confirm: true,
+    mandate_data: { customer_acceptance: { type: "online" as const, online: { ip_address: deps.request.ipAddress, user_agent: deps.request.userAgent } } },
+    customer: stripeCustomerId,
+    metadata: { payment_id: payment.id },
+  };
+  const key = idempotencyKey(payment, "create");
+  let intent: StripePaymentIntent;
+  try {
+    intent = await deps.stripe.paymentIntents.create(params, { idempotencyKey: key });
+  } catch (error) {
+    // Unlike an unseen Checkout Session, a confirmed bank PaymentIntent can still collect money,
+    // so the row stays open for its webhook to find by metadata.
+    const message = error instanceof Error ? error.message : String(error);
+    await logOutbound({ provider: "stripe", type: "POST /v1/payment_intents", externalId: key, payload: { request: params }, error: message, paymentId: payment.id });
+    throw new StripeUnavailableError("Stripe did not answer. If the payment started, it shows on this page shortly; otherwise try again.");
+  }
+  await logOutbound({ provider: "stripe", type: "POST /v1/payment_intents", externalId: intent.id, payload: { request: params, idempotencyKey: key, status: intent.status }, paymentId: payment.id });
+  await db.transaction((tx) => applyPaymentIntent(tx, intent));
+  const [{ status }] = await db.select({ status: payments.status }).from(payments).where(eq(payments.id, payment.id));
+  return { paymentId: payment.id, status };
+}
+
+/**
+ * Broker: cancel a bank payment stuck pending, in Stripe first (outside any transaction), then apply
+ * the PaymentIntent Stripe returns (canceled). The policy can then be paid again or cancelled.
+ */
+export async function cancelPendingPayment(paymentId: string, deps: { stripe: StripeGateway }) {
+  const [payment] = UUID.test(paymentId) ? await db.select().from(payments).where(eq(payments.id, paymentId)) : [];
+  if (!payment || payment.status !== "pending" || !payment.stripePaymentIntentId) throw new NotFoundError("Pending payment");
+
+  const key = idempotencyKey(payment, "cancel");
+  const type = "POST /v1/payment_intents/:id/cancel";
+  let intent: StripePaymentIntent;
+  try {
+    intent = await deps.stripe.paymentIntents.cancel(payment.stripePaymentIntentId, undefined, { idempotencyKey: key });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    await logOutbound({ provider: "stripe", type, externalId: key, payload: { paymentIntent: payment.stripePaymentIntentId }, error: message, paymentId: payment.id });
+    throw new StripeUnavailableError("Stripe did not cancel it, so the payment is still pending. Try again.");
+  }
+  // Keyed by the idempotency key: the PaymentIntent's ID already keys the row of the call that created it.
+  await logOutbound({ provider: "stripe", type, externalId: key, payload: { paymentIntent: intent.id, status: intent.status }, paymentId: payment.id });
+  await db.transaction((tx) => applyPaymentIntent(tx, intent));
+  return { policyId: payment.policyId };
 }
 
 /** The payment a Stripe object belongs to: by its Stripe ID, else by our ID in its metadata. Null = not in this database. */
