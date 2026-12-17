@@ -8,7 +8,7 @@ import { users } from "@/server/db/schema";
 import { truncateAll } from "@/server/db/truncate";
 import type { StripePaymentIntent } from "@/server/integrations/stripe";
 import { handleStripeEvent, listIntegrationEvents, replayEvent } from "@/server/services/eventService";
-import { cancelPendingPayment, startBankPayment, startCardPayment } from "@/server/services/paymentService";
+import { cancelPendingPayment, getReturnedPayment, startBankPayment, startCardPayment } from "@/server/services/paymentService";
 import { getPolicyWorkspace, issuePolicy } from "@/server/services/policyService";
 import { fakeStripe, stripeEvent } from "@/server/test/fakeStripe";
 
@@ -319,6 +319,46 @@ describe("cancelPendingPayment", () => {
     const { stripe, paymentId } = await checkout();
     await expect(cancelPendingPayment(paymentId, { stripe })).rejects.toThrow(NotFoundError);
     expect((await workspace()).payments[0].status).toBe("open");
+  });
+});
+
+describe("getReturnedPayment: the page Checkout sends the policyholder back to", () => {
+  it("a paid Checkout is recorded at once, without waiting for the webhook; the webhook then finds it done", async () => {
+    const { stripe, paymentId, sessionId } = await checkout();
+    const intent = stripe.pay(sessionId); // no webhook has arrived yet
+
+    const row = await getReturnedPayment(paymentId, customerId, { stripe });
+
+    expect(row?.payment).toMatchObject({ status: "succeeded", stripePaymentIntentId: intent.id });
+    expect(await paymentLines()).toMatchObject([{ amountCents: -365000, balanceCents: 0, paymentId }]);
+    expect(await handleStripeEvent(stripeEvent("evt_1", "payment_intent.succeeded", intent.id), { stripe })).toEqual({ status: 200, outcome: "already_applied" });
+    expect(await listIntegrationEvents()).toContainEqual(expect.objectContaining({ type: "GET return page", externalId: `return:${paymentId}`, outcome: "processed", paymentId }));
+  });
+
+  it("refreshing the page reads Stripe again but logs one row and posts one line", async () => {
+    const { stripe, paymentId } = await checkout(); // Checkout not finished yet: the session is still open
+    await getReturnedPayment(paymentId, customerId, { stripe });
+    await getReturnedPayment(paymentId, customerId, { stripe });
+
+    expect((await workspace()).payments[0].status).toBe("open");
+    expect(await listIntegrationEvents()).toContainEqual(expect.objectContaining({ type: "GET return page", deliveryCount: 2 }));
+    expect(await paymentLines()).toEqual([]);
+  });
+
+  it("Stripe not answering leaves the payment open for the webhook, and the page still shows", async () => {
+    const { paymentId } = await checkout();
+
+    const row = await getReturnedPayment(paymentId, customerId, { stripe: fakeStripe() }); // a Stripe that never saw the session
+
+    expect(row?.payment.status).toBe("open");
+    expect(await listIntegrationEvents()).toContainEqual(expect.objectContaining({ type: "GET return page", outcome: "error", paymentId }));
+  });
+
+  it("another customer's payment is not shown and Stripe is not asked", async () => {
+    const { stripe, paymentId } = await checkout();
+
+    expect(await getReturnedPayment(paymentId, "00000000-0000-4000-8000-000000000000", { stripe })).toBeNull();
+    expect((await listIntegrationEvents()).filter((e) => e.type === "GET return page")).toEqual([]);
   });
 });
 

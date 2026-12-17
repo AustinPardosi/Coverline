@@ -5,9 +5,9 @@ import type { Cents } from "@/domain/types";
 import { formatMoney } from "@/lib/format";
 import { db } from "@/server/db/client";
 import { ledgerEntries, payments, policies, refunds } from "@/server/db/schema";
-import type { StripeCheckoutSession, StripeGateway, StripePaymentIntent, StripeRefund } from "@/server/integrations/stripe";
+import type { StripeGateway, StripeRefund } from "@/server/integrations/stripe";
 import { logOutbound } from "./eventService";
-import { applyCheckoutSession, applyPaymentIntent, FORWARD as PAYMENT_FORWARD, statusOf } from "./paymentService";
+import { FORWARD as PAYMENT_FORWARD, retrieveFromStripe, statusOf, syncFromStripe } from "./paymentService";
 import { applyRefund, FORWARD as REFUND_FORWARD, STATUS as REFUND_STATUS } from "./refundService";
 
 export type ReconciliationRow = {
@@ -25,14 +25,6 @@ export type ReconciliationRow = {
 };
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
-
-/** What Stripe holds for one payment: through its Checkout Session when the PaymentIntent never reached us. */
-async function stripePayment(p: typeof payments.$inferSelect, stripe: StripeGateway) {
-  const session = !p.stripePaymentIntentId && p.stripeCheckoutSessionId ? await stripe.checkout.sessions.retrieve(p.stripeCheckoutSessionId) : null;
-  const intentId = p.stripePaymentIntentId ?? (typeof session?.payment_intent === "string" ? session.payment_intent : (session?.payment_intent?.id ?? null));
-  const intent = intentId ? await stripe.paymentIntents.retrieve(intentId) : null;
-  return { session, intent };
-}
 
 function compare(row: Omit<ReconciliationRow, "issues" | "repairable" | "expectedLedgerCents">, expectedLedgerCents: Cents, canMove: boolean): ReconciliationRow {
   const { coverline, stripe } = row;
@@ -68,7 +60,7 @@ export async function reconcileWithStripe(deps: { stripe: StripeGateway }) {
     const base = { kind: "payment" as const, id: p.id, displayId: p.displayId, policyId: p.policyId, policyNumber };
     const coverline = { status: p.status, amountCents: p.amountCents, ledgerCents: ledgerFor("paymentId", p.id) };
     try {
-      const { session, intent } = await stripePayment(p, deps.stripe);
+      const { session, intent } = await retrieveFromStripe(p, deps.stripe);
       const status = intent ? (statusOf(intent) ?? "open") : session?.status === "expired" ? "canceled" : "open"; // no PaymentIntent: nothing paid
       if (intent && status === "succeeded") collected += intent.amount_received;
       const stripe = { status, amountCents: intent?.amount ?? null };
@@ -125,13 +117,9 @@ export async function repairFromStripe(kind: "payment" | "refund", id: string, d
   if (kind === "payment") {
     const [p] = await db.select().from(payments).where(eq(payments.id, id));
     if (!p) throw new NotFoundError("Payment");
-    const { session, intent } = await stripePayment(p, deps.stripe);
-    const outcome = await db.transaction(async (tx) => {
-      const recorded = session ? (await applyCheckoutSession(tx, session as StripeCheckoutSession)).outcome : null;
-      return intent ? (await applyPaymentIntent(tx, intent as StripePaymentIntent)).outcome : recorded;
-    });
-    await logOutbound({ provider: "stripe", type: "GET repair payment", externalId: `repair:${p.displayId}:${new Date().toISOString()}`, payload: { stripeId: intent?.id ?? session?.id, outcome }, paymentId: p.id });
-    return { displayId: p.displayId, outcome: outcome ?? "already_applied" };
+    const { stripeId, outcome } = await syncFromStripe(p, deps.stripe);
+    await logOutbound({ provider: "stripe", type: "GET repair payment", externalId: `repair:${p.displayId}:${new Date().toISOString()}`, payload: { stripeId, outcome }, paymentId: p.id });
+    return { displayId: p.displayId, outcome };
   }
   const [r] = await db.select().from(refunds).where(eq(refunds.id, id));
   if (!r) throw new NotFoundError("Refund");

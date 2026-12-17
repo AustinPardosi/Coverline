@@ -266,6 +266,45 @@ export async function applyCheckoutSession(tx: Tx, session: StripeCheckoutSessio
   return { outcome: "processed" as const, paymentId: payment.id };
 }
 
+/** What Stripe holds for one payment: through its Checkout Session while we have no PaymentIntent ID. */
+export async function retrieveFromStripe(p: Payment, stripe: StripeGateway) {
+  const session = !p.stripePaymentIntentId && p.stripeCheckoutSessionId ? await stripe.checkout.sessions.retrieve(p.stripeCheckoutSessionId) : null;
+  const intentId = p.stripePaymentIntentId ?? (typeof session?.payment_intent === "string" ? session.payment_intent : (session?.payment_intent?.id ?? null));
+  const intent = intentId ? await stripe.paymentIntents.retrieve(intentId) : null;
+  return { session, intent };
+}
+
+/**
+ * Stripe's current state for one payment, retrieved fresh (outside the transaction) and applied with the
+ * webhook's own functions: policy lock, compare-and-set, the payment line if due. Idempotent.
+ */
+export async function syncFromStripe(p: Payment, stripe: StripeGateway) {
+  const { session, intent } = await retrieveFromStripe(p, stripe);
+  const outcome = await db.transaction(async (tx) => {
+    const recorded = session ? (await applyCheckoutSession(tx, session)).outcome : null;
+    return intent ? (await applyPaymentIntent(tx, intent)).outcome : recorded;
+  });
+  return { stripeId: intent?.id ?? session?.id ?? null, outcome: outcome ?? ("already_applied" as const) };
+}
+
+/**
+ * The page Checkout sends the policyholder back to: their own payment, and while it is still open,
+ * Stripe's state applied now instead of waiting for the webhook (the webhook then finds it done).
+ * Stripe not answering is logged and changes nothing: the webhook still settles it.
+ */
+export async function getReturnedPayment(paymentId: string, customerId: string, deps: { stripe: StripeGateway }) {
+  const row = await getPaymentForCustomer(paymentId, customerId);
+  if (row?.payment.status !== "open" || !row.payment.stripeCheckoutSessionId) return row;
+  const log = { provider: "stripe" as const, type: "GET return page", externalId: `return:${paymentId}`, paymentId }; // one row per payment, however often the page refreshes
+  try {
+    const { stripeId, outcome } = await syncFromStripe(row.payment, deps.stripe);
+    await logOutbound({ ...log, payload: { stripeId, outcome } });
+  } catch (error) {
+    await logOutbound({ ...log, payload: { stripeId: row.payment.stripeCheckoutSessionId }, error: error instanceof Error ? error.message : String(error) });
+  }
+  return getPaymentForCustomer(paymentId, customerId);
+}
+
 /** The policyholder's view of one of their payments, or null when it is not theirs. */
 export async function getPaymentForCustomer(paymentId: string, customerId: string) {
   if (!UUID.test(paymentId)) return null;

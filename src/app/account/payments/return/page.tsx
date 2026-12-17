@@ -5,7 +5,8 @@ import { Button } from "@/components/ui/button";
 import { formatMoney } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { requireRole } from "@/server/auth/guards";
-import { getPaymentForCustomer } from "@/server/services/paymentService";
+import { getStripe } from "@/server/integrations/stripe";
+import { getReturnedPayment } from "@/server/services/paymentService";
 
 const MESSAGE = {
   open: "Stripe is confirming your payment. This page refreshes by itself.",
@@ -23,11 +24,11 @@ const ICON = {
   canceled: { icon: Ban, className: "bg-paper text-ink-muted" },
 } as const;
 
-/** Where Stripe Checkout sends the policyholder back. The webhook, not this page, records the payment. */
+/** Where Stripe Checkout sends the policyholder back. While the payment is open the page asks Stripe itself, so a late webhook never leaves it waiting. */
 export default async function Page({ searchParams }: PageProps<"/account/payments/return">) {
   const session = await requireRole("policyholder");
   const { payment: paymentId } = await searchParams;
-  const row = typeof paymentId === "string" && session.customerId ? await getPaymentForCustomer(paymentId, session.customerId) : null;
+  const row = typeof paymentId === "string" && session.customerId ? await getReturnedPayment(paymentId, session.customerId, { stripe: getStripe() }) : null;
   if (!row) notFound();
   const { payment, policyNumber } = row;
   const { icon: Icon, className } = ICON[payment.status];
