@@ -22,6 +22,13 @@
       "when": 1797544059284,
       "tag": "0002_certificates",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797544957058,
+      "tag": "0003_change_limit",
+      "breakpoints": true
     }
   ]
 }
