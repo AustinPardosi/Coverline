@@ -1,7 +1,7 @@
 // Golden numbers: CLAUDE.md "Golden numbers" and SPEC "Testing". Policy CVL-2027-000001,
 // term 2027-01-01 to 2028-01-01 (365 days). Amounts in cents.
 import { describe, expect, it } from "vitest";
-import { buildStatement, payableNowCents, planAddCoverage, planCancellation, planCorrection, planIssue, planRefundAllocation, refundableCreditCents } from "../engine";
+import { buildStatement, payableNowCents, planAddCoverage, planCancellation, planCorrection, planIssue, planLimitChange, planRefundAllocation, refundableCreditCents } from "../engine";
 import { earnedPremium } from "../earned";
 import { InvalidCoverageError, InvalidDateError, PendingPaymentError, PolicyNotActiveError, SameDateError } from "../errors";
 import { proRata } from "../money";
@@ -227,6 +227,103 @@ describe("planCorrection (T3)", () => {
     const book = scenario();
     expect(() => planCorrection(book.state, { coverageId: book.coverage("GL").id, newEffectiveDate: "2027-02-01" })).toThrow(InvalidCoverageError);
     expect(() => planCorrection(book.state, { coverageId: "superseded-or-unknown", newEffectiveDate: "2027-02-22" })).toThrow(InvalidCoverageError);
+  });
+});
+
+describe("planLimitChange: General Liability's limits from a date ($2M/$4M = 547500 a year, 1.5 x)", () => {
+  const gl = (book: Book) =>
+    book.state.coverages
+      .filter((c) => c.code === "GL")
+      .map((c) => [c.limitLabel, c.effectiveDate, c.endDate])
+      .sort((a, b) => a[1].localeCompare(b[1]));
+
+  it("to $2M/$4M from Jul 1: reverses 365000, re-bills $1M for 181 days (181000) and $2M for 184 days (276000), net +92000", () => {
+    const book = new Book();
+    const old = book.coverage("GL");
+    const plan = planLimitChange(book.state, { limit: "2M/4M", effectiveDate: "2027-07-01" });
+
+    expect(plan.entries.map((e) => [e.type, e.amountCents])).toEqual([
+      ["premium_reversal", -365000],
+      ["premium_charge", 181000],
+      ["premium_charge", 276000],
+    ]);
+    expect(plan.netCents).toBe(92000);
+    expect(plan.supersedeCoverageIds).toEqual([old.id]);
+    expect(plan.entries[0]).toMatchObject({ coverageRef: old.id, reversesEntryId: "L-000001" });
+    expect(plan.entries[1].calc).toEqual({ annualPremiumCents: 365000, coveredDays: 181, termDays: 365, from: "2027-01-01", to: "2027-07-01" });
+    expect(plan.entries[2].calc).toEqual({ annualPremiumCents: 547500, coveredDays: 184, termDays: 365, from: "2027-07-01", to: "2028-01-01" });
+    expect(plan.entries[2].description).toBe("General Liability premium, $2M per occurrence, $4M aggregate, Jul 1 2027 to Jan 1 2028 (184 days)");
+    book.post(plan);
+    expect(gl(book)).toEqual([
+      ["$1M per occurrence, $2M aggregate", "2027-01-01", "2027-07-01"],
+      ["$2M per occurrence, $4M aggregate", "2027-07-01", "2028-01-01"],
+    ]);
+  });
+
+  it("from the term start there is nothing to split: reverse 365000, charge 547500, net +182500", () => {
+    const plan = planLimitChange(new Book().state, { limit: "2M/4M", effectiveDate: "2027-01-01" });
+    expect(plan.entries.map((e) => e.amountCents)).toEqual([-365000, 547500]);
+    expect(plan.netCents).toBe(182500);
+  });
+
+  it("a later change splits only the stretch it lands in; an earlier one keeps the later change on its own date", () => {
+    const book = new Book();
+    book.post(planLimitChange(book.state, { limit: "2M/4M", effectiveDate: "2027-07-01" }));
+
+    const back = book.post(planLimitChange(book.state, { limit: "1M/2M", effectiveDate: "2027-10-01" }));
+    expect(back.entries.map((e) => e.amountCents)).toEqual([-276000, 138000, 92000]); // $2M Jul 1-Oct 1 (92 days), $1M Oct 1-Jan 1 (92 days)
+    expect(back.netCents).toBe(-46000);
+
+    const earlier = book.post(planLimitChange(book.state, { limit: "2M/4M", effectiveDate: "2027-03-01" }));
+    expect(earlier.entries.map((e) => e.amountCents)).toEqual([-181000, 59000, 183000]); // $1M Jan 1-Mar 1 (59 days), $2M Mar 1-Jul 1 (122 days)
+    expect(earlier.netCents).toBe(61000);
+    expect(gl(book)).toEqual([
+      ["$1M per occurrence, $2M aggregate", "2027-01-01", "2027-03-01"],
+      ["$2M per occurrence, $4M aggregate", "2027-03-01", "2027-07-01"],
+      ["$2M per occurrence, $4M aggregate", "2027-07-01", "2027-10-01"],
+      ["$1M per occurrence, $2M aggregate", "2027-10-01", "2028-01-01"],
+    ]);
+  });
+
+  it("a leap term divides by 366 and rounds each stretch once: 181503 + 275246 - 365000 = +91749", () => {
+    const plan = planLimitChange(new Book("2028-01-01").state, { limit: "2M/4M", effectiveDate: "2028-07-01" });
+    expect(plan.entries.map((e) => e.amountCents)).toEqual([-365000, 181503, 275246]);
+    expect(plan.netCents).toBe(91749);
+  });
+
+  it("cancel Oct 1 after $2M from Jul 1, all paid: the finished $1M stretch returns nothing, $2M -138000, Cyber -46000, refund 184000", () => {
+    const book = scenario();
+    book.post(planLimitChange(book.state, { limit: "2M/4M", effectiveDate: "2027-07-01" }));
+    book.pay();
+
+    const plan = planCancellation(book.state, { cancelDate: "2027-10-01" });
+    expect(plan.entries.map((e) => [e.description.split(" return")[0], e.amountCents])).toEqual([
+      ["Cyber Liability", -46000],
+      ["General Liability", -138000],
+    ]);
+    expect(plan.refundCents).toBe(184000);
+    expect(earnedPremium(book.state, "2027-10-01").unearnedCents).toBe(184000);
+  });
+
+  it("a cancellation dated before the change returns the $2M stretch in full: GL earns 59000 by Mar 1, as without the change", () => {
+    const book = new Book();
+    book.post(planLimitChange(book.state, { limit: "2M/4M", effectiveDate: "2027-07-01" }));
+    book.pay();
+
+    const plan = planCancellation(book.state, { cancelDate: "2027-03-01" });
+    expect(plan.entries.map((e) => e.amountCents)).toEqual([-122000, -276000]);
+    expect(181000 + 276000 + plan.netCents).toBe(proRata(365000, 59, 365));
+  });
+
+  it("refuses the limit General Liability already has that day, a date outside the term, an unknown limit and a cancelled policy", () => {
+    const book = new Book();
+    expect(() => planLimitChange(book.state, { limit: "1M/2M", effectiveDate: "2027-07-01" })).toThrow(
+      new InvalidCoverageError("General Liability already has $1M per occurrence, $2M aggregate on Jul 1 2027."),
+    );
+    expect(() => planLimitChange(book.state, { limit: "2M/4M", effectiveDate: "2028-01-01" })).toThrow(InvalidDateError);
+    expect(() => planLimitChange(book.state, { limit: "5M/10M" as never, effectiveDate: "2027-07-01" })).toThrow(InvalidCoverageError);
+    book.state.policy.status = "cancelled";
+    expect(() => planLimitChange(book.state, { limit: "2M/4M", effectiveDate: "2027-07-01" })).toThrow(PolicyNotActiveError);
   });
 });
 

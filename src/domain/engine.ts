@@ -3,7 +3,7 @@
 import { daysBetween, formatDay, termEnd } from "./dates";
 import { InvalidCoverageError, InvalidDateError, PendingPaymentError, PolicyNotActiveError, SameDateError } from "./errors";
 import { proRata } from "./money";
-import { RATING_V1, RATING_VERSION } from "./rating";
+import { GL_LIMITS, type GlLimit, RATING_V1, RATING_VERSION } from "./rating";
 import type { Coverage, CoverageCode, Cents, IsoDate, LedgerEntry, NewCoverage, Payment, Plan, PlannedEntry, PolicyState, Refund, StatementRow } from "./types";
 
 const sum = (entries: { amountCents: Cents }[]) => entries.reduce((total, e) => total + e.amountCents, 0);
@@ -16,11 +16,11 @@ function refundable(balanceCents: Cents, refunds: Pick<Refund, "amountCents" | "
   return Math.max(0, -balanceCents - pending);
 }
 
-function newCoverage(code: CoverageCode, annualPremiumCents: Cents, effectiveDate: IsoDate, endDate: IsoDate): NewCoverage {
+function newCoverage(code: CoverageCode, annualPremiumCents: Cents, effectiveDate: IsoDate, endDate: IsoDate, limitLabel: string = RATING_V1[code].limitLabel): NewCoverage {
   return {
     ref: `new:${code}`,
     code,
-    limitLabel: RATING_V1[code].limitLabel,
+    limitLabel,
     annualPremiumCents,
     ratingVersion: RATING_VERSION,
     effectiveDate,
@@ -48,8 +48,8 @@ function chargeOf(s: PolicyState, coverage: Coverage) {
   return { ...line, calc: line.calc };
 }
 
-/** The one charge of a coverage row: its pro-rata share of the term. */
-function charge(coverage: NewCoverage, termDays: number): PlannedEntry {
+/** The one charge of a coverage row: its pro-rata share of the term. `withLimit` names the limit (after a limit change, rows differ by it). */
+function charge(coverage: NewCoverage, termDays: number, withLimit = false): PlannedEntry {
   const { code, annualPremiumCents, effectiveDate: from, endDate: to } = coverage;
   const coveredDays = daysBetween(from, to);
   return {
@@ -58,7 +58,20 @@ function charge(coverage: NewCoverage, termDays: number): PlannedEntry {
     effectiveDate: from,
     coverageRef: coverage.ref,
     calc: { annualPremiumCents, coveredDays, termDays, from, to },
-    description: `${RATING_V1[code].name} premium, ${formatDay(from)} to ${formatDay(to)} (${coveredDays} days)`,
+    description: `${RATING_V1[code].name} premium, ${withLimit ? `${coverage.limitLabel}, ` : ""}${formatDay(from)} to ${formatDay(to)} (${coveredDays} days)`,
+  };
+}
+
+/** Takes a coverage row's one charge back in full, with the same calc. */
+function reversalOf(old: ReturnType<typeof chargeOf>, coverageId: string): PlannedEntry {
+  return {
+    type: "premium_reversal",
+    amountCents: -old.amountCents,
+    effectiveDate: old.effectiveDate,
+    coverageRef: coverageId,
+    reversesEntryId: old.id,
+    calc: old.calc,
+    description: `Reversal of ${old.displayId}: ${old.description}`,
   };
 }
 
@@ -95,19 +108,33 @@ export function planCorrection(s: PolicyState, input: { coverageId: string; newE
     throw new SameDateError(`Cyber Liability already starts on ${formatDay(coverage.effectiveDate)}.`);
   }
 
-  const old = chargeOf(s, coverage);
-  const reversal: PlannedEntry = {
-    type: "premium_reversal",
-    amountCents: -old.amountCents,
-    effectiveDate: old.effectiveDate,
-    coverageRef: coverage.id,
-    reversesEntryId: old.id,
-    calc: old.calc,
-    description: `Reversal of ${old.displayId}: ${old.description}`,
-  };
+  const reversal = reversalOf(chargeOf(s, coverage), coverage.id);
   const replacement = newCoverage(coverage.code, coverage.annualPremiumCents, input.newEffectiveDate, coverage.endDate);
   const entries = [reversal, charge(replacement, s.policy.termDays)];
   return { entries, newCoverages: [replacement], supersedeCoverageIds: [coverage.id], netCents: sum(entries) };
+}
+
+/**
+ * General Liability's limits from a date to the end of the stretch that date falls in. That stretch's charge is
+ * reversed and re-billed as two rows: its old limit up to the date, the new limit from it (one row when the date is
+ * its start). Each row keeps exactly one charge, so cancellation and earned premium work unchanged, and a change
+ * dated before a later one leaves the later one in force from its own date.
+ */
+export function planLimitChange(s: PolicyState, input: { limit: GlLimit; effectiveDate: IsoDate }): Plan {
+  requireActive(s);
+  const option = GL_LIMITS[input.limit];
+  if (!option) throw new InvalidCoverageError("Pick a General Liability limit: $1M/$2M or $2M/$4M.");
+  requireInTerm(s, input.effectiveDate);
+  const at = input.effectiveDate;
+  const coverage = s.coverages.find((c) => c.code === "GL" && c.effectiveDate <= at && at < c.endDate);
+  if (!coverage) throw new InvalidCoverageError(`General Liability is not in force on ${formatDay(at)}.`);
+  if (coverage.limitLabel === option.limitLabel) throw new InvalidCoverageError(`General Liability already has ${option.limitLabel} on ${formatDay(at)}.`);
+
+  const before: NewCoverage[] =
+    coverage.effectiveDate < at ? [{ ...newCoverage("GL", coverage.annualPremiumCents, coverage.effectiveDate, at, coverage.limitLabel), ratingVersion: coverage.ratingVersion }] : [];
+  const newCoverages = [...before, newCoverage("GL", option.annualCents, at, coverage.endDate, option.limitLabel)].map((c) => ({ ...c, ref: `new:GL:${c.effectiveDate}` })); // two GL rows: refs must differ
+  const entries = [reversalOf(chargeOf(s, coverage), coverage.id), ...newCoverages.map((c) => charge(c, s.policy.termDays, true))];
+  return { entries, newCoverages, supersedeCoverageIds: [coverage.id], netCents: sum(entries) };
 }
 
 /**
