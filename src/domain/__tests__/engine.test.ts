@@ -2,6 +2,7 @@
 // term 2027-01-01 to 2028-01-01 (365 days). Amounts in cents.
 import { describe, expect, it } from "vitest";
 import { buildStatement, payableNowCents, planAddCoverage, planCancellation, planCorrection, planIssue, planRefundAllocation, refundableCreditCents } from "../engine";
+import { earnedPremium } from "../earned";
 import { InvalidCoverageError, InvalidDateError, PendingPaymentError, PolicyNotActiveError, SameDateError } from "../errors";
 import { proRata } from "../money";
 import type { Cents, CoverageCode, PaymentStatus, Plan, PolicyState, RefundStatus } from "../types";
@@ -480,5 +481,73 @@ describe("payableNowCents: amount due minus payments still pending", () => {
     const book = scenario();
     book.post(planCorrection(book.state, { coverageId: book.coverage("CYBER").id, newEffectiveDate: "2027-03-08" }));
     expect(payableNowCents(book.state)).toBe(0);
+  });
+});
+
+describe("earnedPremium: policy premium, earned and unearned as of a date", () => {
+  it("as of Jul 1 the unearned premium is exactly what a Jul 1 cancellation returns", () => {
+    const report = earnedPremium(scenario().state, "2027-07-01");
+
+    expect(report).toMatchObject({ asOf: "2027-07-01", premiumCents: 518000, earnedCents: 242000, unearnedCents: 276000 });
+    expect(report.lines.map((l) => [l.code, l.premiumCents, l.earnedCents, l.calc.coveredDays])).toEqual([
+      ["GL", 365000, 181000, 181],
+      ["CYBER", 153000, 61000, 122],
+    ]);
+  });
+
+  it("as of Feb 1 Cyber (from Mar 1) has earned nothing, and unearned matches the Feb 1 cancellation refund", () => {
+    const report = earnedPremium(scenario().state, "2027-02-01");
+    expect(report).toMatchObject({ earnedCents: 31000, unearnedCents: 487000 });
+    expect(report.lines.map((l) => [l.code, l.earnedCents])).toEqual([
+      ["GL", 31000],
+      ["CYBER", 0],
+    ]);
+  });
+
+  it("earns nothing on or before the term start, and everything from the term end on", () => {
+    const state = scenario().state;
+    for (const asOf of ["2026-12-18", "2027-01-01"]) expect(earnedPremium(state, asOf)).toMatchObject({ earnedCents: 0, unearnedCents: 518000 });
+    for (const asOf of ["2028-01-01", "2030-06-30"]) expect(earnedPremium(state, asOf)).toMatchObject({ earnedCents: 518000, unearnedCents: 0 });
+  });
+
+  it("refuses a date that does not exist", () => {
+    expect(() => earnedPremium(scenario().state, "2027-02-30")).toThrow(InvalidDateError);
+  });
+
+  it("after Cyber is corrected to Feb 22, only the live row earns: the replaced one nets to zero", () => {
+    const book = scenario();
+    book.post(planCorrection(book.state, { coverageId: book.coverage("CYBER").id, newEffectiveDate: "2027-02-22" }));
+
+    const report = earnedPremium(book.state, "2027-07-01");
+    expect(report).toMatchObject({ premiumCents: 521500, earnedCents: 245500, unearnedCents: 276000 });
+    expect(report.lines.map((l) => [l.code, l.premiumCents, l.earnedCents, l.calc.coveredDays])).toEqual([
+      ["GL", 365000, 181000, 181],
+      ["CYBER", 156500, 64500, 129],
+    ]);
+  });
+
+  it("a policy cancelled on Jul 1 stops earning there: earned = policy premium after it", () => {
+    const book = scenario();
+    book.post(planCancellation(book.state, { cancelDate: "2027-07-01" }));
+
+    expect(earnedPremium(book.state, "2027-12-01")).toMatchObject({ premiumCents: 242000, earnedCents: 242000, unearnedCents: 0 });
+    expect(earnedPremium(book.state, "2027-04-01")).toMatchObject({ earnedCents: 105500, unearnedCents: 136500 }); // GL 90 days 90000, Cyber 31 days 15500
+  });
+
+  it("a leap term divides by 366: GL as of Jul 1 2028 earns 365000 x 182 / 366", () => {
+    expect(earnedPremium(new Book("2028-01-01").state, "2028-07-01")).toMatchObject({ earnedCents: 181503, unearnedCents: 183497 });
+  });
+
+  it("property: on every day of a 365- and a 366-day term, unearned = the return premium a cancellation that day posts", () => {
+    for (const termStart of ["2027-01-01", "2028-01-01"]) {
+      const book = new Book(termStart);
+      book.post(planAddCoverage(book.state, { code: "CYBER", effectiveDate: termStart.replace("-01-01", "-03-01") }));
+      const { termDays } = book.state.policy;
+      for (let day = 0; day < termDays; day++) {
+        const asOf = new Date(Date.parse(termStart) + day * 86_400_000).toISOString().slice(0, 10);
+        const returned = -planCancellation(book.state, { cancelDate: asOf }).netCents;
+        expect(earnedPremium(book.state, asOf).unearnedCents, asOf).toBe(returned);
+      }
+    }
   });
 });

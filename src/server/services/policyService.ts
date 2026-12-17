@@ -154,7 +154,7 @@ async function writeT1(
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Everything the engine needs about a policy. For a write, call it inside the transaction after the lock. */
-async function loadState(q: typeof db | Tx, policyId: string) {
+export async function loadState(q: typeof db | Tx, policyId: string) {
   const [row] = UUID.test(policyId)
     ? await q.select({ policy: policies, customer: customers }).from(policies).innerJoin(customers, eq(customers.id, policies.customerId)).where(eq(policies.id, policyId))
     : [];
