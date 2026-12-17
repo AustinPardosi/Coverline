@@ -7,7 +7,7 @@ import { db } from "@/server/db/client";
 import { users } from "@/server/db/schema";
 import { truncateAll } from "@/server/db/truncate";
 import type { StripePaymentIntent } from "@/server/integrations/stripe";
-import { handleStripeEvent, listIntegrationEvents } from "@/server/services/eventService";
+import { handleStripeEvent, listIntegrationEvents, replayEvent } from "@/server/services/eventService";
 import { cancelPendingPayment, startBankPayment, startCardPayment } from "@/server/services/paymentService";
 import { getPolicyWorkspace, issuePolicy } from "@/server/services/policyService";
 import { fakeStripe, stripeEvent } from "@/server/test/fakeStripe";
@@ -319,5 +319,52 @@ describe("cancelPendingPayment", () => {
     const { stripe, paymentId } = await checkout();
     await expect(cancelPendingPayment(paymentId, { stripe })).rejects.toThrow(NotFoundError);
     expect((await workspace()).payments[0].status).toBe("open");
+  });
+});
+
+describe("integration log", () => {
+  it("Replay runs a stored event through the handler again: the delivery count goes up, the statement does not change", async () => {
+    const { stripe, sessionId } = await checkout();
+    await handleStripeEvent(stripeEvent("evt_1", "payment_intent.succeeded", stripe.pay(sessionId).id), { stripe });
+    const before = (await workspace()).statement;
+    const [event] = await listIntegrationEvents({ direction: "inbound" });
+
+    expect(await replayEvent(event.id, { stripe })).toEqual({ status: 200, outcome: "processed" });
+
+    expect((await workspace()).statement).toEqual(before);
+    expect(await inbound()).toEqual([["evt_1", "processed", 2]]);
+  });
+
+  it("Replay of an event stored as error processes it, as Stripe's retry would", async () => {
+    const { stripe, sessionId } = await checkout();
+    const event = stripeEvent("evt_1", "payment_intent.succeeded", stripe.pay(sessionId).id);
+    const retrieve = stripe.paymentIntents.retrieve;
+    stripe.paymentIntents.retrieve = async () => {
+      throw new Error("Stripe timed out");
+    };
+    await handleStripeEvent(event, { stripe });
+    stripe.paymentIntents.retrieve = retrieve;
+    const [stored] = await listIntegrationEvents({ outcome: "error" });
+
+    expect(await replayEvent(stored.id, { stripe })).toEqual({ status: 200, outcome: "processed" });
+    expect((await workspace()).balanceCents).toBe(0);
+  });
+
+  it("Replay is only for inbound events", async () => {
+    await checkout();
+    const [outbound] = await listIntegrationEvents({ direction: "outbound" });
+    await expect(replayEvent(outbound.id, { stripe: fakeStripe() })).rejects.toThrow(NotFoundError);
+  });
+
+  it("filters by provider, direction and outcome, and names the linked payment", async () => {
+    const { stripe, sessionId } = await checkout();
+    await handleStripeEvent(stripeEvent("evt_1", "payment_intent.succeeded", stripe.pay(sessionId).id), { stripe });
+    await handleStripeEvent(stripeEvent("evt_2", "customer.created", "cus_1"), { stripe });
+
+    expect((await listIntegrationEvents({ provider: "stripe", direction: "inbound" })).map((e) => e.externalId).sort()).toEqual(["evt_1", "evt_2"]);
+    expect((await listIntegrationEvents({ outcome: "ignored_type" })).map((e) => e.externalId)).toEqual(["evt_2"]);
+    expect(await listIntegrationEvents({ provider: "mailtrap" })).toEqual([]);
+    const [paid] = await listIntegrationEvents({ direction: "inbound", outcome: "processed" });
+    expect(paid).toMatchObject({ externalId: "evt_1", link: { label: "PAY-000001", policyId } });
   });
 });

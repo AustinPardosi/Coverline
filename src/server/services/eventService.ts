@@ -1,6 +1,8 @@
-import { desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
+import { z } from "zod";
+import { NotFoundError } from "@/domain/errors";
 import { db } from "@/server/db/client";
-import { integrationEvents } from "@/server/db/schema";
+import { emailMessages, integrationEvents, payments, refunds } from "@/server/db/schema";
 import type { StripeGateway } from "@/server/integrations/stripe";
 import { applyCheckoutSession, applyPaymentIntent } from "./paymentService";
 
@@ -25,9 +27,44 @@ export async function logOutbound(call: Outbound) {
     });
 }
 
-/** Newest first. */
-export function listIntegrationEvents(limit = 100) {
-  return db.select().from(integrationEvents).orderBy(desc(integrationEvents.lastReceivedAt)).limit(limit);
+type Event = typeof integrationEvents.$inferSelect;
+export type EventFilter = { provider?: Event["provider"]; direction?: Event["direction"]; outcome?: NonNullable<Event["outcome"]> };
+
+/** Newest first, with the payment, refund or email each row belongs to. */
+export async function listIntegrationEvents(filter: EventFilter = {}, limit = 200) {
+  const rows = await db
+    .select({
+      event: integrationEvents,
+      payment: { label: payments.displayId, policyId: payments.policyId },
+      refund: { label: refunds.displayId, policyId: refunds.policyId },
+      email: { label: emailMessages.subject, policyId: emailMessages.policyId },
+    })
+    .from(integrationEvents)
+    .leftJoin(payments, eq(payments.id, integrationEvents.paymentId))
+    .leftJoin(refunds, eq(refunds.id, integrationEvents.refundId))
+    .leftJoin(emailMessages, eq(emailMessages.id, integrationEvents.emailId))
+    .where(
+      and(
+        filter.provider && eq(integrationEvents.provider, filter.provider),
+        filter.direction && eq(integrationEvents.direction, filter.direction),
+        filter.outcome && eq(integrationEvents.outcome, filter.outcome),
+      ),
+    )
+    .orderBy(desc(integrationEvents.lastReceivedAt))
+    .limit(limit);
+  return rows.map(({ event, payment, refund, email }) => ({ ...event, link: [payment, refund, email].find((l) => l?.label) ?? null }));
+}
+
+/** Broker: run a stored Stripe event through the handler again. A handled one only counts the delivery. */
+export async function replayEvent(id: string, deps: { stripe: StripeGateway }) {
+  const [event] = z.uuid().safeParse(id).success
+    ? await db
+        .select()
+        .from(integrationEvents)
+        .where(and(eq(integrationEvents.id, id), eq(integrationEvents.provider, "stripe"), eq(integrationEvents.direction, "inbound")))
+    : [];
+  if (!event) throw new NotFoundError("Inbound Stripe event");
+  return handleStripeEvent(event.payload as StripeEventLike, deps);
 }
 
 /** A verified Stripe event; only its ID, type and object ID are trusted. */
