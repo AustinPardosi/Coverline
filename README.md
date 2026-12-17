@@ -263,7 +263,7 @@ sequenceDiagram
     S->>DB: log the outbound call
 ```
 
-Two brokers clicking at the same moment can't double-post. The second waits on the lock, re-plans, sees a different net and is asked to preview again.
+Two brokers clicking at the same moment can't double-post. The second waits on the lock and re-plans against what the first one wrote. If its preview no longer matches, or the coverage it was correcting has just been replaced, it is refused with "Policy changed, preview again." A second cancellation is refused because the policy is no longer active.
 
 ### How a Stripe webhook is applied
 
@@ -463,7 +463,7 @@ Rules that matter are enforced as low in the stack as possible, so a bug in one 
 ```text
 src/domain/__tests__        72 tests   engine + money + earned premium: every golden number, exact to the cent
 src/lib/__tests__           13 tests   formatting (cents, signs, UTC dates, Stripe dashboard links)
-src/server/**/__tests__    128 tests   services on a real Postgres 18 (Docker); Stripe, Mailtrap and OpenRouter faked at the boundary
+src/server/**/__tests__    129 tests   services on a real Postgres 18 (Docker); Stripe, Mailtrap and OpenRouter faked at the boundary
 ```
 
 The spec's **golden numbers** are asserted exactly. A few of them:
