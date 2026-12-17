@@ -1,14 +1,18 @@
 import { notFound } from "next/navigation";
 import { CancelPendingPaymentButton } from "@/components/CancelPendingPaymentButton";
 import { Money } from "@/components/Money";
+import { MoneyDialog } from "@/components/MoneyDialog";
 import { PolicyTimeline } from "@/components/PolicyTimeline";
 import { StatementTable } from "@/components/StatementTable";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { RATING_V1 } from "@/domain/rating";
 import { DEMO_PASSWORD } from "@/lib/demo";
-import { formatDate, formatMoment } from "@/lib/format";
+import { formatDate, formatMoment, formatMoney } from "@/lib/format";
+import { addCoverage, previewAddCoverage } from "@/server/actions/policyActions";
 import { requireRole } from "@/server/auth/guards";
 import { getPolicyWorkspace } from "@/server/services/policyService";
 
@@ -61,6 +65,40 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
           </div>
         </dl>
       </header>
+
+      {!cancelled && (
+        <div className="flex flex-wrap gap-2">
+          {!ws.coverages.some((c) => c.code === "CYBER" && !c.supersededBy) && (
+            <MoneyDialog
+              trigger="Add coverage"
+              title="Add coverage"
+              confirmLabel="Confirm and post"
+              preview={previewAddCoverage.bind(null, policy.id)}
+              confirm={addCoverage.bind(null, policy.id)}
+            >
+              <label className="block space-y-1 text-sm">
+                <span>Coverage</span>
+                <select name="code" className="h-9 w-full rounded-md border bg-background px-2">
+                  <option value="CYBER">
+                    {RATING_V1.CYBER.name}, {RATING_V1.CYBER.limitLabel}, {formatMoney(RATING_V1.CYBER.annualCents)} a year
+                  </option>
+                </select>
+              </label>
+              <label className="block space-y-1 text-sm">
+                <span>Effective date</span>
+                <Input type="date" name="effectiveDate" min={policy.termStart} max={policy.termEnd} required />
+                <span className="block text-xs text-muted-foreground">
+                  Inside the term, {formatDate(policy.termStart)} to {formatDate(policy.termEnd)}. It runs to the term end.
+                </span>
+              </label>
+              <label className="block space-y-1 text-sm">
+                <span>Reason</span>
+                <Input name="reason" placeholder="Customer asked for Cyber" />
+              </label>
+            </MoneyDialog>
+          )}
+        </div>
+      )}
 
       <Card>
         <CardHeader>

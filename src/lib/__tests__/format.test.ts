@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatDate, formatMoney } from "../format";
+import { formatDate, formatFormula, formatMoney } from "../format";
 
 describe("formatMoney: integer cents to dollars, at the UI edge", () => {
   it.each([
@@ -17,4 +17,16 @@ describe("formatMoney: integer cents to dollars, at the UI edge", () => {
 
 describe("formatDate: from the string, no time zone shift", () => {
   it("2027-02-22 reads Feb 22, 2027", () => expect(formatDate("2027-02-22")).toBe("Feb 22, 2027"));
+});
+
+describe("formatFormula: how a premium line was computed", () => {
+  it("a charge is annual × covered days ÷ term days", () => {
+    expect(formatFormula({ annualPremiumCents: 182500, coveredDays: 306, termDays: 365, from: "2027-03-01", to: "2028-01-01" })).toBe("$1,825.00 × 306 ÷ 365");
+  });
+
+  it("a return premium is minus (charged − earned)", () => {
+    expect(formatFormula({ annualPremiumCents: 365000, coveredDays: 181, termDays: 365, from: "2027-01-01", to: "2027-07-01", chargedCents: 365000 })).toBe(
+      "−($3,650.00 − $3,650.00 × 181 ÷ 365)",
+    );
+  });
 });

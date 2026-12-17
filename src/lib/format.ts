@@ -1,4 +1,6 @@
 // UI-edge formatting. Money stays integer cents until here; dates stay 'YYYY-MM-DD' strings.
+import type { Calc } from "@/domain/types";
+
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /** 365000 -> '$3,650.00'; negative -> '−$35.00'; `signed` adds '+' to positive amounts. */
@@ -19,4 +21,10 @@ export function formatDate(date: string): string {
 /** A recorded moment, in UTC: 'Dec 17, 2026, 14:40 UTC'. */
 export function formatMoment(at: Date): string {
   return `${new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short", hourCycle: "h23", timeZone: "UTC" }).format(at)} UTC`;
+}
+
+/** How a premium line was computed, as the broker reads it. A return premium is −(charged − earned). */
+export function formatFormula(calc: Calc): string {
+  const earned = `${formatMoney(calc.annualPremiumCents)} × ${calc.coveredDays} ÷ ${calc.termDays}`;
+  return calc.chargedCents === undefined ? earned : `−(${formatMoney(calc.chargedCents)} − ${earned})`;
 }

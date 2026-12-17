@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { planIssue } from "@/domain/engine";
 import { RATING_V1 } from "@/domain/rating";
-import { formatDate, formatMoney } from "@/lib/format";
+import { formatDate, formatFormula, formatMoney } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { createCustomerAndIssuePolicy } from "@/server/actions/policyActions";
 
@@ -106,7 +106,7 @@ export function NewPolicyForm() {
                     <span>
                       {e.description}
                       <span className="block text-xs text-muted-foreground">
-                        {formatMoney(e.calc.annualPremiumCents)} × {e.calc.coveredDays} ÷ {e.calc.termDays}
+                        {formatFormula(e.calc)}
                       </span>
                     </span>
                     <Money cents={e.amountCents} signed />
