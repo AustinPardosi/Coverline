@@ -5,6 +5,7 @@ import {
   type AnyPgColumn,
   bigint,
   bigserial,
+  boolean,
   check,
   customType,
   date,
@@ -58,6 +59,7 @@ export const ledgerSeq = pgSequence("ledger_seq");
 export const paymentSeq = pgSequence("payment_seq");
 export const refundSeq = pgSequence("refund_seq");
 export const documentSeq = pgSequence("document_seq");
+export const certificateSeq = pgSequence("certificate_seq");
 
 const displayId = (prefix: string, seqName: string) =>
   text("display_id")
@@ -250,6 +252,29 @@ export const documents = pgTable("documents", {
   kind: docKind("kind").notNull(),
   fileName: text("file_name").notNull(),
   pdf: bytea("pdf").notNull(), // rendered once at the transaction; downloads serve these bytes
+  createdAt: moment("created_at"),
+});
+
+/** One coverage as a certificate showed it; verification compares these with the policy as it is now. */
+export type CertificateCoverage = { code: "GL" | "CYBER"; name: string; limitLabel: string; effectiveDate: string; endDate: string };
+
+// Proof of coverage for a third party. Not a transaction (it moves no money), so not in `documents`.
+export const certificates = pgTable("certificates", {
+  id: uuid("id").primaryKey().defaultRandom(), // also the verification link's secret: random, never listed publicly
+  displayId: displayId("COI", "certificate_seq"),
+  policyId: uuid("policy_id")
+    .notNull()
+    .references(() => policies.id),
+  issuedByUserId: uuid("issued_by_user_id")
+    .notNull()
+    .references(() => users.id),
+  holderName: text("holder_name").notNull(),
+  holderAddress: text("holder_address"),
+  description: text("description"),
+  additionalInsured: boolean("additional_insured").notNull(),
+  coverage: jsonb("coverage").$type<CertificateCoverage[]>().notNull(), // what it showed when issued
+  fileName: text("file_name").notNull(),
+  pdf: bytea("pdf").notNull(), // rendered once when issued; downloads serve these bytes
   createdAt: moment("created_at"),
 });
 

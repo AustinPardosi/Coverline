@@ -15,6 +15,13 @@
       "when": 1797517204689,
       "tag": "0001_ledger_trigger_and_balances",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797544059284,
+      "tag": "0002_certificates",
+      "breakpoints": true
     }
   ]
 }
