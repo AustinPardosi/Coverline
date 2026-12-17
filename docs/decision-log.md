@@ -2,6 +2,13 @@
 
 Newest at the top. Times are local (WIB, UTC+7). Entries marked "planning" were made on 2026-12-17 while writing the spec, before the 48-hour trial window started; their exact times were not recorded.
 
+## 2026-12-18 06:31 · Commission report at 15% per transaction
+The broker is paid commission and the spec had no report for it. The user chose the rate (15%); the rest is ours:
+- **One rate for the book, in the domain** (`COMMISSION_RATE`, 1500 basis points), like `RATING_V1`. Per-carrier or per-policy rates would be copied onto the policy at issue, the way the annual premium is copied onto the coverage.
+- **On the premium each transaction wrote, not on what was collected.** Each row is one transaction: the sum of its charges, reversals and return premiums, and 15% of it. A negative row is a chargeback, so a cancellation takes back the commission on the premium it returns and a reinstatement pays it again. Commission on collected premium (direct bill) would need payments matched to transactions; out of scope.
+- **Rounded per transaction, half up on the size, sign put back after,** so a reversal takes back exactly what its charge paid and a flat cancellation nets to zero commission. The book total is the sum of the rows; it can differ from 15% of the total premium by under a cent per transaction.
+- **No period filter yet.** Every transaction in the book, in policy and transaction order; a recorded-month filter is the next step if commission is paid monthly.
+
 ## 2026-12-18 06:23 · Change requests from the policyholder
 Policyholders could only pay and read; any change went to the broker by email. Now they write it on their policy page. The spec had no request flow, so these choices are ours:
 - **Free text, not a form.** The customer doesn't know our action names or which dates are allowed, and Email to action already reads free text. A request is not an action: it moves no money and posts nothing.

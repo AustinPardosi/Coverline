@@ -3,7 +3,7 @@ import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { buildStatement, payableNowCents, planAddCoverage, planCancellation, planCorrection, planIssue, planLimitChange, planRefundAllocation, planReinstatement, planRemoveCoverage, planRenewal, refundableCreditCents } from "@/domain/engine";
 import { AlreadyRenewedError, EmailTakenError, NotFoundError, PolicyChangedError } from "@/domain/errors";
 import { GL_LIMITS, type GlLimit, RATING_V1 } from "@/domain/rating";
-import type { Calc, Cents, CoverageCode, IsoDate, Plan, PolicyState } from "@/domain/types";
+import type { Calc, Cents, CoverageCode, IsoDate, LedgerType, Plan, PolicyState } from "@/domain/types";
 import { DEMO_PASSWORD } from "@/lib/demo";
 import { formatDate } from "@/lib/format";
 import { db } from "@/server/db/client";
@@ -456,7 +456,7 @@ export async function renewPolicy(policyId: string, input: { reason: string; exp
 
 const COVERAGE_ORDER = { GL: 0, CYBER: 1 } as const;
 /** The lines a transaction posts itself, inside its own DB transaction (a cancellation's refund lines come later, from Stripe). */
-export const PREMIUM_TYPES = new Set(["premium_charge", "premium_reversal", "return_premium"]);
+export const PREMIUM_TYPES = new Set<LedgerType>(["premium_charge", "premium_reversal", "return_premium"]);
 
 /** Everything the broker's policy workspace shows, or null when there is no such policy. */
 export type CancellationInput = { cancelDate: IsoDate };
@@ -655,7 +655,7 @@ export async function listPolicies(search = "") {
       // distinct: after a limit change General Liability has two live stretches
       coverageCodes: sql<CoverageCode[]>`array(select live.code::text from (select distinct ${coverages.code} as code from ${coverages} where ${coverages.policyId} = ${policies.id} and ${coverages.supersededByTransactionId} is null) live order by live.code)`,
       balanceCents: sql<number>`coalesce(sum(${ledgerEntries.amountCents}), 0)::bigint`.mapWith(Number),
-      premiumCents: sql<number>`coalesce(sum(${ledgerEntries.amountCents}) filter (where ${inArray(ledgerEntries.type, ["premium_charge", "premium_reversal", "return_premium"])}), 0)::bigint`.mapWith(Number),
+      premiumCents: sql<number>`coalesce(sum(${ledgerEntries.amountCents}) filter (where ${inArray(ledgerEntries.type, [...PREMIUM_TYPES])}), 0)::bigint`.mapWith(Number),
       lastActivityAt: lastActivity.mapWith(policies.createdAt),
     })
     .from(policies)

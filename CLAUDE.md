@@ -123,6 +123,7 @@ Policy CVL-2027-000001, term `2027-01-01` to `2028-01-01` (365 days).
 | Refund allocation, payments 365000 / 153000, refund 400000 | 365000 then 35000 |
 | Refund allocation, failed 365000 + succeeded 153000, refund 3500 | one slice from the 153000 payment |
 | Full statement | 10 lines, running balance ends at 0 |
+| Commission at 15% on T1 365000 / T2 153000 / T3 +3500 / cancel Jul 1 -276000 | 54750 / 22950 / 525 / -41400 (chargeback); a charge and its reversal net to 0 |
 | Rounding property, annual 100000, every cancel date in term, 365- and 366-day terms | charged - returned = earned |
  
 ---

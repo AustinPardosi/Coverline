@@ -114,6 +114,13 @@ The premium for days actually covered, as of a date. On a cancelled policy, or o
 **Unearned premium**:
 The policy premium less the earned premium, as of a date: cover still to give, and exactly what a cancellation on that date would return.
 
+**Commission**:
+The broker's pay: 15% of the premium each transaction writes, rounded half up to the cent on its size. A transaction that lowers the premium gives a negative commission, a chargeback, so a charge and its reversal net to zero commission.
+_Avoid_: fee, brokerage
+
+**Chargeback**:
+Commission given back because premium went back: a return premium, a removal, or a correction that lowers the premium.
+
 **Balance**:
 What the customer owes on one policy: positive is amount due, negative is credit. A balance belongs to a policy, never to a customer.
 _Avoid_: account balance

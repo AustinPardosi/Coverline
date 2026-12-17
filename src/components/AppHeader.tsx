@@ -24,7 +24,7 @@ export function AppHeader({ name, role, links }: { name: string; role: string; l
 
   return (
     <header className="sticky top-0 z-20 border-b border-line bg-surface">
-      <div className="mx-auto flex h-16 w-full max-w-6xl items-center gap-6 px-6">
+      <div className="mx-auto flex h-16 w-full max-w-7xl items-center gap-4 px-6">
         <Link href={links[0].href} className="shrink-0">
           <Logo className="h-6 w-auto" />
         </Link>
@@ -35,7 +35,7 @@ export function AppHeader({ name, role, links }: { name: string; role: string; l
               href={link.href}
               aria-current={link === active ? "page" : undefined}
               className={cn(
-                "flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium whitespace-nowrap text-ink-muted transition-colors hover:bg-paper hover:text-ink [&_svg]:size-4 [&_svg]:stroke-[1.75]",
+                "flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-medium whitespace-nowrap text-ink-muted transition-colors hover:bg-paper hover:text-ink [&_svg]:size-4 [&_svg]:stroke-[1.75]",
                 link === active && "bg-brand-tint text-brand hover:bg-brand-tint hover:text-brand",
               )}
             >
@@ -48,7 +48,7 @@ export function AppHeader({ name, role, links }: { name: string; role: string; l
           <span title="Stripe and Mailtrap sandboxes: no real money moves" className="hidden rounded-full bg-marigold px-2.5 py-0.5 text-label whitespace-nowrap text-on-marigold md:inline">
             Test mode
           </span>
-          {/* The name sits in the avatar's tooltip: five nav links leave no room for it beside them. */}
+          {/* The name sits in the avatar's tooltip: six nav links leave no room for it beside them. */}
           <span title={`${name} · ${role}`} className="flex size-8 items-center justify-center rounded-full bg-brand text-xs font-semibold text-on-brand">
             <span aria-hidden>{initials}</span>
             <span className="sr-only">

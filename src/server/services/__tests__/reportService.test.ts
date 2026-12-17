@@ -6,8 +6,8 @@ import { DEMO_PASSWORD } from "@/lib/demo";
 import { db } from "@/server/db/client";
 import { users } from "@/server/db/schema";
 import { truncateAll } from "@/server/db/truncate";
-import { addCoverage, issuePolicy } from "@/server/services/policyService";
-import { earnedPremiumReport } from "@/server/services/reportService";
+import { addCoverage, cancelPolicy, correctEffectiveDate, getPolicyWorkspace, issuePolicy } from "@/server/services/policyService";
+import { commissionReport, earnedPremiumReport } from "@/server/services/reportService";
 import { fakeStripe } from "@/server/test/fakeStripe";
 
 let brokerId: string;
@@ -51,5 +51,32 @@ describe("earned premium report", () => {
 
   it("refuses a date that does not exist", async () => {
     await expect(earnedPremiumReport("2027-13-01")).rejects.toThrow(InvalidDateError);
+  });
+});
+
+describe("commission report", () => {
+  it("pays 15% on each transaction's premium and takes it back on returns, policy by policy, T1 first", async () => {
+    const acme = await issue("Acme Robotics Inc.", "owner@acme.test");
+    await addCoverage(acme, { code: "CYBER", effectiveDate: "2027-03-01", reason: "Customer asked for Cyber", expectedNetCents: 153000 }, brokerId);
+    const cyber = (await getPolicyWorkspace(acme))!.coverages.find((c) => c.code === "CYBER")!;
+    await correctEffectiveDate(acme, { coverageId: cyber.id, newEffectiveDate: "2027-02-22", reason: "Start date was Feb 22 per signed application", expectedNetCents: 3500 }, brokerId, { email: false });
+    await cancelPolicy(acme, { cancelDate: "2027-07-01", reason: "Closed the business", expectedNetCents: -276000, expectedRefundCents: 0 }, brokerId, { stripe: fakeStripe(), email: false });
+    await issue("Newco Labs Inc.", "founder@newco.test");
+
+    const report = await commissionReport();
+
+    expect(report.rate).toBe("15%");
+    expect(report.transactions.map((t) => [t.transactionDisplayId, t.legalName, t.type, t.premiumCents, t.commissionCents])).toEqual([
+      ["CVL-2027-000001-T1", "Acme Robotics Inc.", "new_business", 365000, 54750],
+      ["CVL-2027-000001-T2", "Acme Robotics Inc.", "add_coverage", 153000, 22950],
+      ["CVL-2027-000001-T3", "Acme Robotics Inc.", "correct_effective_date", 3500, 525],
+      ["CVL-2027-000001-T4", "Acme Robotics Inc.", "cancellation", -276000, -41400],
+      ["CVL-2027-000002-T1", "Newco Labs Inc.", "new_business", 365000, 54750],
+    ]);
+    expect(report.totals).toEqual({ premiumCents: 610500, commissionCents: 91575, chargebackCents: -41400 });
+  });
+
+  it("shows an empty book as zeros", async () => {
+    expect(await commissionReport()).toEqual({ rate: "15%", transactions: [], totals: { premiumCents: 0, commissionCents: 0, chargebackCents: 0 } });
   });
 });

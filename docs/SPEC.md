@@ -779,6 +779,7 @@ Seven screens. Broker screens should feel like an internal tool people live in a
 | `/broker/customers/new` | Broker | One form: customer details, term start, term end (start + 1 year, shown, not editable), GL (always), Cyber (optional from day one); live premium preview on the right; submit = T1, then a confirmation showing the new policyholder login |
 | `/broker/policies/[id]` | Broker | Policy workspace (below) |
 | `/broker/integrations` | Broker | Integration log: time, provider, direction, type, external ID, outcome badge, linked payment, refund or email; filters; expandable JSON; “Replay” on inbound rows |
+| `/broker/commissions` | Broker | Commission report: every transaction with its premium and 15% of it (negative = chargeback), totals for premium, commission and chargebacks |
 | `/account` | Policyholder | One card per policy: status, coverage in words, big “Amount due”, Pay by card / Pay by bank (test), pending payment notice, latest document |
 | `/account/policies/[id]` | Policyholder | Coverage, statement with “Why this amount?” on every line, payments, documents, Ask for a change (with each request's status and the broker's answer) |
 
