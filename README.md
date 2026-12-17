@@ -15,7 +15,7 @@
 [![Postgres](https://img.shields.io/badge/Postgres-Neon-4169e1?logo=postgresql&logoColor=white)](drizzle/)
 [![Stripe](https://img.shields.io/badge/Stripe-test_mode-635bff?logo=stripe&logoColor=white)](#integrations)
 [![Mailtrap](https://img.shields.io/badge/Mailtrap-Email_Sandbox-22d172)](#integrations)
-[![Tests](https://img.shields.io/badge/tests-279_passing-e8a33d?logo=vitest&logoColor=white)](#testing)
+[![Tests](https://img.shields.io/badge/tests-284_passing-e8a33d?logo=vitest&logoColor=white)](#testing)
 
 **[Live app](https://coverline-beta.vercel.app)** · **[Video](#try-it)** · **[Reviewer path](#reviewer-path-2-minutes)** · **[Decision log](docs/decision-log.md)** · **[Spec](docs/SPEC.md)**
 
@@ -156,6 +156,7 @@ Rule of thumb: every day earlier adds $5.00, and every day later takes $5.00 off
 - **Earned premium report:** policy premium, earned and unearned for the whole book as of any date, each figure with its formula
 - **Documents** tab: PDFs, email status, **Check emails**, **Resend**
 - **Certificates of insurance:** proof of coverage for a customer or landlord, with additional insured on General Liability. Each has a public link that tells the holder whether the policy still matches it, or was changed, cancelled or expired
+- **Change requests** from policyholders, oldest first on the home page. **Use in Email to action** turns one into a pre-filled form, and confirming the change closes it. Otherwise **Mark done** or **Decline** with a note the customer reads
 - **Email to action** (AI): a note becomes a pre-filled form: add coverage, a correction, a limit change, removing Cyber or a cancellation
 - **Demo scenarios**: one click makes a fresh policy in a golden state (paid in full, correction with $35.00 due or credit, limits raised, cancelled and refunded) through the real actions and Stripe test cards
 
@@ -173,6 +174,7 @@ Rule of thumb: every day earlier adds $5.00, and every day later takes $5.00 off
 - **Explain my bill** (AI): a short explanation that is checked against the statement before it is shown
 - **Documents:** declarations, endorsements and cancellation notice as PDFs, the same bytes that were emailed
 - **Certificates of insurance, self-serve:** type who needs proof of insurance, get the PDF in seconds, and send them its link so they can check it later
+- **Ask for a change** in their own words and follow it: waiting, done or declined, with the broker's answer
 
 </td>
 </tr>
@@ -347,7 +349,7 @@ stateDiagram-v2
 </table>
 
 <details>
-<summary><b>Data model</b> (12 tables)</summary>
+<summary><b>Data model</b> (14 tables)</summary>
 
 ```mermaid
 erDiagram
@@ -370,6 +372,9 @@ erDiagram
     INTEGRATION_EVENTS }o--o| REFUNDS : about
     INTEGRATION_EVENTS }o--o| EMAIL_MESSAGES : about
     AI_SUGGESTIONS }o--o| POLICY_TRANSACTIONS : "confirmed as"
+    POLICIES ||--o{ CHANGE_REQUESTS : "asked for by the policyholder"
+    CHANGE_REQUESTS |o--o{ AI_SUGGESTIONS : "read by Email to action"
+    CHANGE_REQUESTS }o--o| POLICY_TRANSACTIONS : "done as"
 
     LEDGER_ENTRIES {
         bigint seq "global posting order"
@@ -475,7 +480,7 @@ Rules that matter are enforced as low in the stack as possible, so a bug in one 
 ```text
 src/domain/__tests__        93 tests   engine + money + earned premium: every golden number, exact to the cent
 src/lib/__tests__           16 tests   formatting (cents, signs, UTC dates, Stripe dashboard links)
-src/server/**/__tests__    170 tests   services on a real Postgres 18 (Docker); Stripe, Mailtrap and OpenRouter faked at the boundary
+src/server/**/__tests__    175 tests   services on a real Postgres 18 (Docker); Stripe, Mailtrap and OpenRouter faked at the boundary
 ```
 
 CI (GitHub Actions, `.github/workflows/ci.yml`) runs typecheck, lint and every test, services included on a Postgres 18 container, on each push to `main` and each pull request.
@@ -537,7 +542,7 @@ npm run dev                  # http://localhost:3000
 
 ```bash
 npm run test:db              # Postgres 18 in Docker on 127.0.0.1:54329, used only by the service tests
-npm test                     # 279 tests
+npm test                     # 284 tests
 npm run typecheck && npm run lint
 ```
 
@@ -579,7 +584,7 @@ Two optional helpers run on OpenRouter, built on one rule: **the AI never calcul
 
 | Helper | Who uses it | What the model sees | What it can do | Guardrails |
 | --- | --- | --- | --- | --- |
-| **Email to action** | Broker | The note pasted in, plus the policy's term, its coverages and today's date | Pre-fill the add-coverage, correction, limit-change, Cyber-removal or cancellation form | The quote it gives must appear word for word in the note. The date must fall inside the term. The action must be possible on this policy |
+| **Email to action** | Broker | The note pasted in (or a policyholder's change request), plus the policy's term, its coverages and today's date | Pre-fill the add-coverage, correction, limit-change, Cyber-removal or cancellation form | The quote it gives must appear word for word in the note. The date must fall inside the term. The action must be possible on this policy |
 | **Explain my bill** | Policyholder | Only the statement lines and how each was calculated: no names, IDs or Stripe data | Write 3 to 5 plain sentences about the balance | Every dollar amount in the answer must appear in the input, otherwise a standard explanation is shown instead |
 
 ```mermaid

@@ -1,4 +1,4 @@
-import { ChevronRight, CreditCard, Download, FileText, Landmark, ScrollText } from "lucide-react";
+import { ChevronRight, CreditCard, Download, FileText, Landmark, MessageSquare, ScrollText } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AmountDue } from "@/components/AmountDue";
@@ -6,6 +6,7 @@ import { CertificateForm } from "@/components/CertificateForm";
 import { CertificateList } from "@/components/CertificateList";
 import { CoverageTerm } from "@/components/CoverageTerm";
 import { ExplainBill } from "@/components/ExplainBill";
+import { RequestChangeForm } from "@/components/RequestChangeForm";
 import { balanceTone, Money } from "@/components/Money";
 import { EmptyState, Section } from "@/components/Section";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -17,12 +18,22 @@ import { getAi } from "@/server/integrations/openrouter";
 import { coverageInWords } from "@/server/services/accountService";
 import { getPolicyWorkspace } from "@/server/services/policyService";
 import { listCertificates } from "@/server/services/certificateService";
+import { listPolicyChangeRequests, type PolicyChangeRequest } from "@/server/services/changeRequestService";
 import { traceStatement } from "@/server/services/traceService";
 
 // Payment statuses as the policyholder reads them.
 const PAYMENT_STATUS = { open: "Not finished", pending: "Processing", succeeded: "Paid", failed: "Failed", canceled: "Canceled" } as const;
 // The day something was recorded, in UTC like every date here.
 const recordedOn = (at: Date) => formatDate(at.toISOString().slice(0, 10));
+const REQUEST_STATUS = { open: "Waiting for your broker", done: "Done", declined: "Declined" } as const;
+
+/** The broker's answer to a change request, in a sentence. */
+function answer(r: PolicyChangeRequest) {
+  const who = r.resolvedBy ?? "Your broker";
+  const when = r.resolvedAt ? ` on ${recordedOn(r.resolvedAt)}` : "";
+  const note = r.brokerNote ? `: “${r.brokerNote}”` : ".";
+  return r.status === "declined" ? `${who} declined it${when}${note}` : `${who} made the change${when}${note}`;
+}
 
 export default async function Page({ params }: PageProps<"/account/policies/[id]">) {
   const session = await requireRole("policyholder");
@@ -30,7 +41,7 @@ export default async function Page({ params }: PageProps<"/account/policies/[id]
   const ws = await getPolicyWorkspace(id);
   if (!ws || ws.customer.id !== session.customerId) notFound();
   const { policy, payments, documents } = ws;
-  const certificates = await listCertificates(policy.id);
+  const [certificates, requests] = await Promise.all([listCertificates(policy.id), listPolicyChangeRequests(policy.id)]);
   const lines = traceStatement(ws, "policyholder");
   const closing = balanceTone(ws.balanceCents);
   const live = ws.coverages.filter((c) => !c.supersededBy);
@@ -200,6 +211,32 @@ export default async function Page({ params }: PageProps<"/account/policies/[id]
                   <Download className="size-4" strokeWidth={1.75} />
                   Download PDF
                 </a>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Section>
+
+      <Section title="Ask for a change">
+        <p className="text-sm text-ink-muted">
+          Adding Cyber, a different start date, other limits, cancelling or anything else: tell your broker here. They make the change, and you see the new
+          amounts here before you pay.
+        </p>
+        <RequestChangeForm policyId={policy.id} />
+        {requests.length === 0 ? (
+          <EmptyState icon={<MessageSquare />}>No requests yet.</EmptyState>
+        ) : (
+          <ul className="divide-y divide-line rounded-md border border-line bg-surface">
+            {requests.map((r) => (
+              <li key={r.id} className="space-y-1 px-4 py-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <StatusBadge status={r.status} label={REQUEST_STATUS[r.status]} />
+                  <span className="text-xs text-ink-muted">
+                    {r.displayId} · sent {recordedOn(r.createdAt)}
+                  </span>
+                </div>
+                <p className="text-sm">“{r.message}”</p>
+                {r.status !== "open" && <p className="text-sm text-ink-muted">{answer(r)}</p>}
               </li>
             ))}
           </ul>

@@ -15,7 +15,8 @@ export async function suggestFromNote(policyId: string, _prev: ActionResult<neve
   if (!note.success) return { ok: false, error: { code: "invalid_input", message: note.error.issues[0].message } };
   let suggestionId: string;
   try {
-    const result = await aiService.suggestFromNote(policyId, note.data, session.userId);
+    const requestId = formData.get("changeRequestId");
+    const result = await aiService.suggestFromNote(policyId, note.data, session.userId, {}, typeof requestId === "string" && requestId ? requestId : undefined);
     if (result.status === "unclear") return { ok: false, error: { code: "unclear", message: result.message } };
     suggestionId = result.suggestion.id;
   } catch (error) {

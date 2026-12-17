@@ -2,6 +2,13 @@
 
 Newest at the top. Times are local (WIB, UTC+7). Entries marked "planning" were made on 2026-12-17 while writing the spec, before the 48-hour trial window started; their exact times were not recorded.
 
+## 2026-12-18 06:23 · Change requests from the policyholder
+Policyholders could only pay and read; any change went to the broker by email. Now they write it on their policy page. The spec had no request flow, so these choices are ours:
+- **Free text, not a form.** The customer doesn't know our action names or which dates are allowed, and Email to action already reads free text. A request is not an action: it moves no money and posts nothing.
+- **Closing it is the broker's job, and Email to action does it for them.** The request's words go into the note and its ID onto the AI suggestion. Confirming the transaction closes the request as done and links it, in the same call that marks the suggestion accepted. A change made from a plain dialog, or a request that needs nothing posted, is closed by hand with Mark done.
+- **Declining needs a note,** because the policyholder reads it. Done can have one.
+- **Open requests show on the broker's home page and the policy page,** oldest first. There is no email to the broker: the Mailtrap free plan sends 50 emails a month and keeps 10, and those are for the policyholder's documents.
+
 ## 2026-12-18 06:12 · Reinstatement undoes a cancellation by reverse-and-rebill
 A customer who cancelled comes back. The spec had no changes after cancellation, so these choices are ours:
 - **An undo, as if never cancelled.** Each coverage row the cancellation cut (a row with a return premium) has its return premium reversed, its charge reversed, and comes back as a new row for its original dates (read from its charge's `calc`, because the cancellation shortened the row) with the same charge. The old rows are replaced coverages. The net is exactly what the cancellation returned. A row that ended before the cancel date had nothing returned and stays as it is. Corrections, limit changes, removal, renewal and a second cancellation then work unchanged. Golden case: the debrief scenario cancelled Jul 1 and refunded, then reinstated, posts +$1,840.00, −$3,650.00, +$3,650.00, +$920.00, −$1,530.00, +$1,530.00, net +$2,760.00 due; a cancellation on Oct 1 afterwards returns GL −$920.00 and Cyber −$460.00.

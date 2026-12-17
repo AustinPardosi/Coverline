@@ -1,4 +1,4 @@
-import { Ban, CalendarClock, CalendarDays, ChevronRight, CircleCheck, CircleMinus, CreditCard, Download, FileBadge, FileText, GitCommitVertical, Plus, Repeat, RotateCcw, Scale, ScrollText } from "lucide-react";
+import { Ban, CalendarClock, CalendarDays, ChevronRight, CircleCheck, CircleMinus, CreditCard, Download, FileBadge, FileText, GitCommitVertical, MessageSquare, Plus, Repeat, RotateCcw, Scale, ScrollText, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
@@ -8,7 +8,9 @@ import { CancelPendingPaymentButton } from "@/components/CancelPendingPaymentBut
 import { CertificateForm } from "@/components/CertificateForm";
 import { CertificateList } from "@/components/CertificateList";
 import { CoverageTerm } from "@/components/CoverageTerm";
+import { CloseChangeRequest } from "@/components/CloseChangeRequest";
 import { EmailToAction } from "@/components/EmailToAction";
+import { Button } from "@/components/ui/button";
 import { Money, balanceTone } from "@/components/Money";
 import { MoneyDialog } from "@/components/MoneyDialog";
 import { PolicyTimeline } from "@/components/PolicyTimeline";
@@ -28,6 +30,7 @@ import { refundCredit, retryRefund } from "@/server/actions/refundActions";
 import { requireRole } from "@/server/auth/guards";
 import { getAi } from "@/server/integrations/openrouter";
 import { getOpenSuggestion, type Suggestion } from "@/server/services/aiService";
+import { listPolicyChangeRequests } from "@/server/services/changeRequestService";
 import { listCertificates } from "@/server/services/certificateService";
 import { getPolicyWorkspace } from "@/server/services/policyService";
 import { statementAsRecorded } from "@/server/services/statementService";
@@ -67,10 +70,11 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
 
 export default async function PolicyWorkspacePage({ params, searchParams }: PageProps<"/broker/policies/[id]">) {
   await requireRole("broker");
-  const [{ id }, { issued, suggestion: suggestionId, asRecorded }] = await Promise.all([params, searchParams]);
+  const [{ id }, { issued, suggestion: suggestionId, asRecorded, request: requestId }] = await Promise.all([params, searchParams]);
   const ws = await getPolicyWorkspace(id);
   if (!ws) notFound();
-  const certificates = await listCertificates(ws.policy.id);
+  const [certificates, requests] = await Promise.all([listCertificates(ws.policy.id), listPolicyChangeRequests(ws.policy.id)]);
+  const openRequests = requests.filter((r) => r.status === "open");
   const then = typeof asRecorded === "string" ? statementAsRecorded(ws, asRecorded) : null; // the statement as it stood after an earlier transaction
   const { policy, customer } = ws;
   const cancelled = policy.status === "cancelled";
@@ -82,6 +86,7 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
   const suggestion = aiOn && typeof suggestionId === "string" ? await getOpenSuggestion(suggestionId, policy.id) : null;
   const suggested = (action: Suggestion["action"]) => (suggestion?.action === action ? suggestion : null);
   const [add, correct, limits, remove, cancel] = (["add_coverage", "correct_effective_date", "change_limit", "remove_coverage", "cancel_policy"] as const).map(suggested);
+  const fromRequest = aiOn ? (openRequests.find((r) => r.id === requestId) ?? null) : null; // ?request= fills Email to action with the customer's words
   const balance = balanceTone(ws.balanceCents);
 
   return (
@@ -389,7 +394,37 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
         </section>
       </div>
 
-      {aiOn && <EmailToAction policyId={policy.id} />}
+      {openRequests.length > 0 && (
+        <section className="rounded-md border border-line bg-surface">
+          <h2 className="flex items-center gap-2 border-b border-line px-4 py-2.5 font-medium">
+            <MessageSquare className="size-4 text-brand" strokeWidth={1.75} />
+            Change requests from the customer
+            <span className="text-xs font-normal text-ink-muted">{openRequests.length} open</span>
+          </h2>
+          <ul className="divide-y divide-line">
+            {openRequests.map((r) => (
+              <li key={r.id} className="space-y-2 px-4 py-3">
+                <p className="text-xs text-ink-muted">
+                  <span className="font-mono">{r.displayId}</span> · {r.requestedBy} · {formatMoment(r.createdAt)}
+                </p>
+                <p className="text-sm">“{r.message}”</p>
+                <div className="flex flex-wrap items-center gap-3">
+                  {aiOn && (
+                    <Button asChild variant="secondary" size="sm">
+                      <Link href={`/broker/policies/${policy.id}?request=${r.id}#email-to-action`}>
+                        <Sparkles />
+                        Use in Email to action
+                      </Link>
+                    </Button>
+                  )}
+                  <CloseChangeRequest policyId={policy.id} requestId={r.id} />
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {aiOn && <EmailToAction key={fromRequest?.id ?? "note"} policyId={policy.id} request={fromRequest} />}
 
       <Section title="Coverages">
         <CoverageTerm termStart={policy.termStart} termEnd={policy.termEnd} coverages={ws.coverages.filter((c) => !c.supersededBy)} cancelled={cancelled} />

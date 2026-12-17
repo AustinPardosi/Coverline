@@ -5,12 +5,16 @@ import { useActionState, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { suggestFromNote } from "@/server/actions/aiActions";
 
-/** Paste a customer's note; AI pre-fills the matching money dialog. The broker still previews and confirms. */
-export function EmailToAction({ policyId }: { policyId: string }) {
-  const [note, setNote] = useState("");
+/**
+ * Paste a customer's note; AI pre-fills the matching money dialog. The broker still previews and confirms. Opened from a
+ * policyholder's change request, the note starts as their words, and confirming the dialog closes the request as done.
+ */
+export function EmailToAction({ policyId, request }: { policyId: string; request?: { id: string; displayId: string; message: string } | null }) {
+  const [note, setNote] = useState(request?.message ?? "");
   const [state, action, pending] = useActionState(suggestFromNote.bind(null, policyId), null);
   return (
-    <form action={action} className="rounded-md border border-line bg-surface">
+    <form action={action} id="email-to-action" className="scroll-mt-20 rounded-md border border-line bg-surface">
+      {request && <input type="hidden" name="changeRequestId" value={request.id} />}
       <label className="block space-y-3 p-4">
         <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <span className="flex items-center gap-2 font-medium">
@@ -24,6 +28,12 @@ export function EmailToAction({ policyId }: { policyId: string }) {
             <strong className="font-medium text-ink">Correct effective date</strong>, <strong className="font-medium text-ink">Remove Cyber</strong>,{" "}
             <strong className="font-medium text-ink">Change limits</strong> or <strong className="font-medium text-ink">Cancel policy</strong>; renewals and refunds
             use the buttons above. You still preview and confirm.
+            {request && (
+              <>
+                {" "}
+                From change request <span className="font-mono text-ink">{request.displayId}</span>: confirming the change closes it.
+              </>
+            )}
           </span>
         </span>
         <textarea

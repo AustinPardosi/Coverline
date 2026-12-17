@@ -7,6 +7,7 @@ import { AiUnavailableError, NotFoundError, PolicyNotActiveError } from "@/domai
 import { GL_LIMITS, RATING_V1, type GlLimit } from "@/domain/rating";
 import { formatDate, formatMoney } from "@/lib/format";
 import { db } from "@/server/db/client";
+import { getOpenChangeRequest, resolveChangeRequest } from "./changeRequestService";
 import { logOutbound } from "./eventService";
 import { aiSuggestions, policyTransactions } from "@/server/db/schema";
 import { getAi, type AiClient } from "@/server/integrations/openrouter";
@@ -71,7 +72,7 @@ export type Suggestion = {
 
 const squash = (text: string) => text.replace(/\s+/g, " ").trim();
 
-type LoggedCall = { policyId: string; userId: string; kind: "email_to_action" | "explain_bill"; inputText: string; output: unknown; model: string; startedAt: number };
+type LoggedCall = { policyId: string; userId: string; kind: "email_to_action" | "explain_bill"; inputText: string; output: unknown; model: string; startedAt: number; changeRequestId?: string };
 
 /**
  * One ai_suggestions row per model call, whatever came of it (the input and the reply), and one outbound
@@ -147,6 +148,7 @@ export async function suggestFromNote(
   note: string,
   actorUserId: string,
   deps: { ai?: AiClient | null } = {},
+  changeRequestId?: string, // the policyholder's request the note came from: confirming the suggestion closes it
 ): Promise<{ status: "suggested"; suggestion: Suggestion } | { status: "unclear"; message: string }> {
   const ai = deps.ai === undefined ? getAi() : deps.ai;
   if (!ai) throw new AiUnavailableError();
@@ -163,7 +165,9 @@ export async function suggestFromNote(
 
   const startedAt = Date.now();
   const { failed, output } = await ask(ai, { name: "email_to_action", schema: SCHEMA, system: SYSTEM, user });
-  const log = (status: "failed" | "rejected" | "suggested") => logCall({ policyId, userId: actorUserId, kind: "email_to_action", inputText: note, output, model: ai.model, startedAt }, status);
+  const request = changeRequestId ? await getOpenChangeRequest(changeRequestId, policyId) : null;
+  const log = (status: "failed" | "rejected" | "suggested") =>
+    logCall({ policyId, userId: actorUserId, kind: "email_to_action", inputText: note, output, model: ai.model, startedAt, changeRequestId: request?.id }, status);
 
   const reply = Reply.safeParse(output);
   if (failed || !reply.success) {
@@ -194,15 +198,17 @@ export async function recordConfirmation(id: string, policyId: string, transacti
   const suggestion = await getOpenSuggestion(id, policyId);
   if (!suggestion) return;
   const [t] = await db
-    .select({ id: policyTransactions.id })
+    .select({ id: policyTransactions.id, actorUserId: policyTransactions.actorUserId })
     .from(policyTransactions)
     .where(and(eq(policyTransactions.displayId, transactionDisplayId), eq(policyTransactions.policyId, policyId)));
   if (!t) return;
   const edited = suggestion.effectiveDate !== confirmed.effectiveDate || suggestion.reason !== confirmed.reason;
-  await db
+  const [linked] = await db
     .update(aiSuggestions)
     .set({ transactionId: t.id, status: edited ? "edited" : "accepted" })
-    .where(and(eq(aiSuggestions.id, id), eq(aiSuggestions.status, "suggested"))); // a double submit links once
+    .where(and(eq(aiSuggestions.id, id), eq(aiSuggestions.status, "suggested"))) // a double submit links once
+    .returning({ changeRequestId: aiSuggestions.changeRequestId });
+  if (linked?.changeRequestId) await resolveChangeRequest(linked.changeRequestId, policyId, { outcome: "done", note: "", transactionId: t.id }, t.actorUserId);
 }
 
 const BILL_SCHEMA = {

@@ -164,3 +164,7 @@ The party a certificate is made for, who may open its link to check it.
 
 **Additional insured**:
 A certificate holder that the policy's General Liability also protects, where a written contract with them requires it.
+
+**Change request**:
+A policyholder's request, in their own words, for a change to their policy, numbered `CR-000001`. It is open until the broker makes the change (done, linked to the transaction when it went through Email to action) or declines it with a note the policyholder reads. It moves no money; the change it leads to is a normal transaction.
+_Avoid_: ticket, endorsement request

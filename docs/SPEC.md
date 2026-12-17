@@ -187,7 +187,7 @@ The Recorded column tells the story’s dates. The app records the real moment o
 
 ## Data model
 
-Eleven tables in Postgres, plus the ai_suggestions table described in AI features. `coverages`, `payments` and `refunds` hold current state and can change; `ledger_entries` is the money record and the database refuses any update or delete on it.
+Fourteen tables in Postgres: the eleven below, `certificates`, and the `ai_suggestions` and `change_requests` tables described in AI features. `coverages`, `payments` and `refunds` hold current state and can change; `ledger_entries` is the money record and the database refuses any update or delete on it.
 
 ```sql
 create type user_role as enum ('broker','policyholder');
@@ -649,11 +649,32 @@ create table ai_suggestions (
   latency_ms int,
   status text not null,              -- suggested, accepted, edited, rejected, failed
   transaction_id uuid references policy_transactions(id), -- set when the broker confirms
+  change_request_id uuid references change_requests(id),  -- set when the note came from a change request
   created_at timestamptz not null default now()
 );
 ```
 
 The timeline shows “AI suggested, broker confirmed” on any transaction that started from a suggestion, so a reviewer always knows where a change came from.
+
+**Change requests**
+
+The policyholder writes what they want changed on their policy page. The broker sees open requests oldest first on `/broker` and on the policy page. “Use in Email to action” puts the request's words in the note; the suggestion carries the request's ID, and confirming the transaction closes the request as done with that transaction. The broker can also close a request by hand: “Mark done” (note optional) or “Decline” (note required, because the policyholder reads it). A request moves no money.
+
+```sql
+create table change_requests (
+  id uuid primary key default gen_random_uuid(),
+  display_id text unique not null,                  -- CR-000001
+  policy_id uuid not null references policies(id),
+  requested_by_user_id uuid not null references users(id),
+  message text not null,
+  status change_request_status not null default 'open',  -- open, done, declined
+  transaction_id uuid references policy_transactions(id), -- the change, when Email to action made it
+  broker_note text,
+  resolved_by_user_id uuid references users(id),
+  created_at timestamptz not null default now(),
+  resolved_at timestamptz
+);
+```
 
 **Budget and place in the demo:** 2 hours, only after the scenario checkpoint at hour 15. In the video, run the test scenario through Email to action; in the debrief, the manual dialog handles any date they choose. AI does not count toward the 20 sandbox points, but it shows the two things the job post asks for: using AI to move faster and deleting manual work.
 
@@ -754,12 +775,12 @@ Seven screens. Broker screens should feel like an internal tool people live in a
 | Route | Who | What is on it |
 |---|---|---|
 | `/login` | Both | Email and password, plus “Continue as broker” and “Continue as policyholder” buttons |
-| `/broker` | Broker | KPI strip (active policies, premium, total due, total credit); policy table with search: number, insured, status, term, coverages, balance, last activity; “New policy” button |
+| `/broker` | Broker | KPI strip (active policies, premium, total due, total credit); open change requests, oldest first; policy table with search: number, insured, status, term, coverages, balance, last activity; “New policy” button |
 | `/broker/customers/new` | Broker | One form: customer details, term start, term end (start + 1 year, shown, not editable), GL (always), Cyber (optional from day one); live premium preview on the right; submit = T1, then a confirmation showing the new policyholder login |
 | `/broker/policies/[id]` | Broker | Policy workspace (below) |
 | `/broker/integrations` | Broker | Integration log: time, provider, direction, type, external ID, outcome badge, linked payment, refund or email; filters; expandable JSON; “Replay” on inbound rows |
 | `/account` | Policyholder | One card per policy: status, coverage in words, big “Amount due”, Pay by card / Pay by bank (test), pending payment notice, latest document |
-| `/account/policies/[id]` | Policyholder | Coverage, statement with “Why this amount?” on every line, payments, documents |
+| `/account/policies/[id]` | Policyholder | Coverage, statement with “Why this amount?” on every line, payments, documents, Ask for a change (with each request's status and the broker's answer) |
 
 **Broker policy workspace**
 

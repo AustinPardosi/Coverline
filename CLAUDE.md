@@ -194,7 +194,7 @@ Every DB transaction that writes ledger lines locks the policy row first, webhoo
  
 - DB: `snake_case`, plural tables. Money `*_cents` (bigint), date-only `*_date` (date), moments `*_at` (timestamptz).
 - TS: `camelCase` values, `PascalCase` types and components.
-- Display IDs come from Postgres sequences: `CVL-2027-000001`, `CVL-2027-000001-T3`, `L-000006`, `PAY-000001`, `RFD-000001`, `DOC-000001`, `CUS-000001`.
+- Display IDs come from Postgres sequences: `CVL-2027-000001`, `CVL-2027-000001-T3`, `L-000006`, `PAY-000001`, `RFD-000001`, `DOC-000001`, `CUS-000001`, `CR-000001`.
 - Server Actions return `{ ok: true, data } | { ok: false, error: { code, message } }`. Messages are plain English.
 - Named domain errors: `InvalidDateError`, `SameDateError`, `PolicyNotActiveError`, `PendingPaymentError`, `PolicyChangedError`, `InvalidCoverageError`, `AlreadyRenewedError`, `PolicyNotCancelledError`.
 - Postgres `bigint` and `sum()` come back as strings unless mapped: Drizzle `bigint(..., { mode: 'number' })`, and cast aggregates `::bigint` before parsing.

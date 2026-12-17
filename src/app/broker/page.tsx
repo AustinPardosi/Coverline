@@ -1,4 +1,4 @@
-import { ChevronDown, CircleDollarSign, FileText, FlaskConical, Plus, Search, Undo2, Wallet } from "lucide-react";
+import { ChevronDown, CircleDollarSign, FileText, FlaskConical, MessageSquare, Plus, Search, Undo2, Wallet } from "lucide-react";
 import Link from "next/link";
 import { ActionButton } from "@/components/ActionButton";
 import { Money } from "@/components/Money";
@@ -10,6 +10,7 @@ import { formatDate, formatMoment } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { createScenarioPolicy } from "@/server/actions/policyActions";
 import { requireRole } from "@/server/auth/guards";
+import { listOpenChangeRequests } from "@/server/services/changeRequestService";
 import { listPolicies } from "@/server/services/policyService";
 import { SCENARIOS, type Scenario } from "@/server/services/scenarioService";
 
@@ -17,7 +18,7 @@ export default async function Page({ searchParams }: PageProps<"/broker">) {
   await requireRole("broker");
   const { q } = await searchParams;
   const search = typeof q === "string" ? q.trim() : "";
-  const { rows, kpis } = await listPolicies(search);
+  const [{ rows, kpis }, requests] = await Promise.all([listPolicies(search), listOpenChangeRequests()]);
   const strip = [
     { label: "Active policies", icon: <FileText />, value: <span className="font-mono font-medium tabular-nums">{kpis.activePolicies}</span> },
     { label: "Premium", icon: <Wallet />, value: <Money cents={kpis.premiumCents} /> },
@@ -75,6 +76,32 @@ export default async function Page({ searchParams }: PageProps<"/broker">) {
           </div>
         ))}
       </dl>
+
+      <section className="rounded-md border border-line bg-surface">
+        <h2 className="flex items-center gap-2 border-b border-line px-4 py-2.5 font-medium">
+          <MessageSquare className="size-4 text-brand" strokeWidth={1.75} />
+          Change requests
+          <span className="text-xs font-normal text-ink-muted">{requests.length} open, oldest first</span>
+        </h2>
+        {requests.length === 0 ? (
+          <p className="px-4 py-6 text-center text-sm text-ink-muted">No open change requests. Policyholders ask for changes from their policy page.</p>
+        ) : (
+          <ul className="divide-y divide-line">
+            {requests.map((r) => (
+              <li key={r.id} className="flex flex-wrap items-baseline gap-x-4 gap-y-1 px-4 py-2.5 text-sm">
+                <Link href={`/broker/policies/${r.policyId}?request=${r.id}#email-to-action`} className="font-mono text-[13px] font-medium text-brand hover:underline hover:underline-offset-4">
+                  {r.policyNumber}
+                </Link>
+                <span className="font-medium">{r.customerName}</span>
+                <span className="min-w-0 flex-1 truncate">“{r.message}”</span>
+                <span className="text-xs text-ink-muted">
+                  {r.displayId} · {r.requestedBy} · {formatMoment(r.createdAt)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       <div className="space-y-3">
         <form className="flex max-w-md gap-2">

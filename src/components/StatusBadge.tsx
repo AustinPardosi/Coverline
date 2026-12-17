@@ -6,6 +6,7 @@ const TONE: Record<string, Tone> = {
   active: "paid",
   live: "paid",
   succeeded: "paid",
+  done: "paid",
   processed: "paid",
   captured: "paid",
   already_applied: "pending",
