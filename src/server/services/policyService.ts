@@ -1,6 +1,6 @@
 import { hash } from "bcryptjs";
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
-import { buildStatement, payableNowCents, planAddCoverage, planCancellation, planCorrection, planIssue, planLimitChange, planRefundAllocation, refundableCreditCents } from "@/domain/engine";
+import { buildStatement, payableNowCents, planAddCoverage, planCancellation, planCorrection, planIssue, planLimitChange, planRefundAllocation, planRemoveCoverage, refundableCreditCents } from "@/domain/engine";
 import { EmailTakenError, NotFoundError, PolicyChangedError } from "@/domain/errors";
 import { GL_LIMITS, type GlLimit, RATING_V1 } from "@/domain/rating";
 import type { Calc, Cents, CoverageCode, IsoDate, Plan, PolicyState } from "@/domain/types";
@@ -351,6 +351,41 @@ export async function changeLimit(policyId: string, input: LimitChangeInput & { 
     const pdf = await renderEndorsement({
       head: head(state, t),
       change: `General Liability's limits change to ${GL_LIMITS[input.limit].limitLabel} from ${formatDate(changed.effectiveDate)} to ${formatDate(changed.endDate)}. That stretch's charge is reversed and re-billed: the old limit up to the change, the new one from it.`,
+      effectiveDate: input.effectiveDate,
+      reason: input.reason,
+      lines: plan.entries,
+      netCents: plan.netCents,
+    });
+    const { emailId } = await fileDocument(tx, state, t, "endorsement", "Your policy was updated", pdf, deps);
+    return { transactionDisplayId: t.displayId, emailId };
+  });
+  await sendQueuedEmail(emailId, deps);
+  return { transactionDisplayId };
+}
+
+export type RemoveCoverageInput = { code: CoverageCode; effectiveDate: IsoDate };
+
+/** Preview: the add-on's charge reversed and re-billed for the days it was in force; nothing written. */
+export async function previewRemoveCoverage(policyId: string, input: RemoveCoverageInput) {
+  const state = await loadState(db, policyId);
+  return preview(state, planRemoveCoverage(state, input));
+}
+
+/** Take the Cyber add-on off from a date, under the policy lock; refuses if the net is not what the broker previewed. A credit waits for Refund credit. */
+export async function removeCoverage(policyId: string, input: RemoveCoverageInput & { reason: string; expectedNetCents: Cents }, actorUserId: string, deps: EmailDeps = {}) {
+  const { transactionDisplayId, emailId } = await db.transaction(async (tx) => {
+    const state = await lockAndLoad(tx, policyId);
+    const plan = planRemoveCoverage(state, input);
+    if (plan.netCents !== input.expectedNetCents) throw new PolicyChangedError();
+    const t = await insertTransaction(tx, state, { type: "remove_coverage", effectiveDate: input.effectiveDate, reason: input.reason, actorUserId, input });
+    await postPlan(tx, policyId, t.id, plan);
+    const { name } = RATING_V1[input.code];
+    const kept = plan.newCoverages[0];
+    const pdf = await renderEndorsement({
+      head: head(state, t),
+      change: kept
+        ? `${name} is removed from ${formatDate(input.effectiveDate)}. Its charge is reversed and re-billed for the days it was in force, ${formatDate(kept.effectiveDate)} to ${formatDate(kept.endDate)}.`
+        : `${name} is removed before it starts. Its whole charge is taken back.`,
       effectiveDate: input.effectiveDate,
       reason: input.reason,
       lines: plan.entries,

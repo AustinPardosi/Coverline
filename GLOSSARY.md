@@ -41,11 +41,11 @@ The statement as it stood right after a transaction was recorded: only the lines
 _Avoid_: as of (ambiguous between effective and recorded), snapshot
 
 **Transaction**:
-One recorded change to a policy: new business, add coverage, correction, limit change or cancellation.
+One recorded change to a policy: new business, add coverage, correction, limit change, coverage removal or cancellation.
 _Avoid_: change, event (an event is a message from Stripe)
 
 **Endorsement**:
-A mid-term change to a policy's coverage (adding Cyber, correcting its effective date or changing General Liability's limits), and the document sent for it.
+A mid-term change to a policy's coverage (adding or removing Cyber, correcting its effective date or changing General Liability's limits), and the document sent for it.
 
 **Correction**:
 An endorsement that fixes a coverage's effective date that was recorded wrongly. It never edits the old charge; it reverses it and charges again.
@@ -58,8 +58,12 @@ _Avoid_: upgrade, increased limits endorsement
 **Stretch**:
 One coverage row of a coverage that a limit change split by date. General Liability can have several, each with its own limits and its own charge.
 
+**Coverage removal**:
+An endorsement that takes the Cyber add-on off from a date. Its charge is reversed and re-billed for the days it was in force (all of it comes back when the date is on or before its start). General Liability cannot be removed: that is a cancellation.
+_Avoid_: partial cancellation, deletion
+
 **Replaced coverage**:
-A coverage row that a correction or a limit change superseded. It stays visible next to the coverage that replaced it.
+A coverage row that a correction, a limit change or a coverage removal superseded. It stays visible next to the coverage that replaced it.
 _Avoid_: deleted, old coverage
 
 **Cancellation**:

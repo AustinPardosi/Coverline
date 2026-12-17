@@ -1,4 +1,4 @@
-import { Ban, CalendarClock, CalendarDays, ChevronRight, CircleCheck, CreditCard, Download, FileBadge, FileText, GitCommitVertical, Plus, Scale, ScrollText } from "lucide-react";
+import { Ban, CalendarClock, CalendarDays, ChevronRight, CircleCheck, CircleMinus, CreditCard, Download, FileBadge, FileText, GitCommitVertical, Plus, Scale, ScrollText } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
@@ -23,7 +23,7 @@ import { DEMO_PASSWORD } from "@/lib/demo";
 import { DOCUMENT_KIND, formatDate, formatMoment, formatMoney, stripeDashboardUrl, TRANSACTION_LABEL } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { checkEmails, resendEmail } from "@/server/actions/emailActions";
-import { addCoverage, cancelPolicy, changeLimit, correctEffectiveDate, previewAddCoverage, previewCancellation, previewCorrection, previewLimitChange } from "@/server/actions/policyActions";
+import { addCoverage, cancelPolicy, changeLimit, correctEffectiveDate, previewAddCoverage, previewCancellation, previewCorrection, previewLimitChange, previewRemoveCoverage, removeCoverage } from "@/server/actions/policyActions";
 import { refundCredit, retryRefund } from "@/server/actions/refundActions";
 import { requireRole } from "@/server/auth/guards";
 import { getAi } from "@/server/integrations/openrouter";
@@ -74,7 +74,8 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
   const then = typeof asRecorded === "string" ? statementAsRecorded(ws, asRecorded) : null; // the statement as it stood after an earlier transaction
   const { policy, customer } = ws;
   const cancelled = policy.status === "cancelled";
-  const lastDay = new Date(Date.parse(policy.termEnd) - 86_400_000).toISOString().slice(0, 10); // the term end itself is not covered
+  const dayBefore = (date: string) => new Date(Date.parse(date) - 86_400_000).toISOString().slice(0, 10);
+  const lastDay = dayBefore(policy.termEnd); // the term end itself is not covered
   const liveCyber = ws.coverages.find((c) => c.code === "CYBER" && !c.supersededBy);
   const liveGl = ws.coverages.filter((c) => c.code === "GL" && !c.supersededBy);
   const aiOn = !cancelled && getAi() !== null; // no OpenRouter key: no Email to action
@@ -197,13 +198,41 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
                 {correct && <FromAi suggestion={correct} />}
                 <p className="text-sm">
                   {liveCyber.name} now starts on <strong className="font-semibold">{formatDate(liveCyber.effectiveDate)}</strong>. Its charge is reversed and
-                  re-rated from the new date to the term end. General Liability always starts on the term start.
+                  re-rated from the new date to {formatDate(liveCyber.endDate)}. General Liability always starts on the term start.
                 </p>
                 <Field label="New effective date">
                   <Input type="date" name="newEffectiveDate" min={policy.termStart} max={lastDay} defaultValue={correct?.effectiveDate} required />
                 </Field>
                 <Field label="Reason">
                   <Input name="reason" required placeholder="e.g. Customer gave the wrong start date" defaultValue={correct?.reason} />
+                </Field>
+              </MoneyDialog>
+            )}
+            {!cancelled && liveCyber && (
+              <MoneyDialog
+                key="remove"
+                trigger={
+                  <>
+                    <CircleMinus />
+                    Remove Cyber
+                  </>
+                }
+                title="Remove Cyber Liability"
+                confirmLabel="Confirm and post"
+                preview={previewRemoveCoverage.bind(null, policy.id)}
+                confirm={removeCoverage.bind(null, policy.id)}
+              >
+                <input type="hidden" name="code" value="CYBER" />
+                <p className="text-sm">
+                  {liveCyber.name} runs from <strong className="font-semibold">{formatDate(liveCyber.effectiveDate)}</strong> to{" "}
+                  {formatDate(liveCyber.endDate)}. It ends on the date you pick: its charge is reversed and re-billed for the days it was in force, or taken
+                  back in full on or before its start. A credit waits for Refund credit. To remove General Liability, cancel the policy.
+                </p>
+                <Field label="Ends on" hint={`Inside the term, before ${formatDate(liveCyber.endDate)}.`}>
+                  <Input type="date" name="effectiveDate" min={policy.termStart} max={dayBefore(liveCyber.endDate)} required />
+                </Field>
+                <Field label="Reason">
+                  <Input name="reason" required placeholder="e.g. Customer no longer stores customer data" />
                 </Field>
               </MoneyDialog>
             )}

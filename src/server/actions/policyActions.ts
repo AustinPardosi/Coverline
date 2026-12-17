@@ -155,6 +155,34 @@ export async function changeLimit(policyId: string, formData: FormData): Promise
   }
 }
 
+const RemoveCoverageInput = z.object({ code: z.enum(["GL", "CYBER"]), effectiveDate: day("Pick the date the coverage ends.") });
+
+/** Preview: the add-on's charge reversed and re-billed for the days it was in force, nothing written. */
+export async function previewRemoveCoverage(policyId: string, formData: FormData): Promise<ActionResult<policyService.MoneyPreview>> {
+  await requireRole("broker");
+  const input = RemoveCoverageInput.safeParse(Object.fromEntries(formData));
+  if (!input.success) return invalid(input.error);
+  try {
+    return { ok: true, data: await policyService.previewRemoveCoverage(policyId, input.data) };
+  } catch (error) {
+    return toFailure(error);
+  }
+}
+
+/** Confirm the removal with the net the broker previewed. */
+export async function removeCoverage(policyId: string, formData: FormData): Promise<ActionResult<{ transactionDisplayId: string }>> {
+  const session = await requireRole("broker");
+  const input = RemoveCoverageInput.extend(Confirmed.shape).safeParse(Object.fromEntries(formData));
+  if (!input.success) return invalid(input.error);
+  try {
+    const data = await policyService.removeCoverage(policyId, input.data, session.userId);
+    revalidatePath(`/broker/policies/${policyId}`);
+    return { ok: true, data };
+  } catch (error) {
+    return toFailure(error);
+  }
+}
+
 const CancellationInput = z.object({ cancelDate: day("Pick the cancel date.") });
 const ExpectedRefund = z.object({ expectedRefundCents: z.coerce.number().int().min(0) });
 

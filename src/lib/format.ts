@@ -7,6 +7,7 @@ export const TRANSACTION_LABEL = {
   add_coverage: "Endorsement: add coverage",
   correct_effective_date: "Correction: effective date",
   change_limit: "Endorsement: change limits",
+  remove_coverage: "Endorsement: remove coverage",
   cancellation: "Cancellation",
 } as const;
 
@@ -16,6 +17,7 @@ export const WHAT_HAPPENED = {
   add_coverage: "Coverage was added to your policy",
   correct_effective_date: "A start date on your policy was corrected",
   change_limit: "Your General Liability limits were changed",
+  remove_coverage: "Coverage was removed from your policy",
   cancellation: "Your policy was cancelled",
 } as const;
 

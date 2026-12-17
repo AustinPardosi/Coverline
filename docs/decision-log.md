@@ -2,6 +2,13 @@
 
 Newest at the top. Times are local (WIB, UTC+7). Entries marked "planning" were made on 2026-12-17 while writing the spec, before the 48-hour trial window started; their exact times were not recorded.
 
+## 2026-12-18 05:28 · Remove the Cyber add-on mid-term, by reverse-and-rebill
+A startup that stops holding customer data drops Cyber. The spec only cancels whole policies, so these choices are ours:
+- **Reverse and re-bill, not a return premium on the row.** Cyber's one charge is reversed and the row comes back as start → removal date with its own pro-rata charge (no row at all when the date is on or before its start). A coverage row keeps exactly one charge, and `planCancellation` already returns nothing for a row that ended before the cancel date, so a later cancellation and the earned premium report need no change. Golden case: Cyber from Mar 1 removed Jul 1 posts −$1,530.00 and +$610.00, net −$920.00, the same as Cyber's return in "cancel Jul 1", and a cancellation on Jul 1 afterwards still refunds $2,760.00 in total.
+- **Cyber only.** General Liability is the base coverage; removing it is a cancellation, and the engine says so.
+- **The credit waits for Refund credit**, like a correction's: removal is an endorsement, not a cancellation, so it starts no Stripe refund.
+- **After a removal**, Cyber's start can still be corrected, but only to a date before its new end; adding it back in the same term is refused unless it was removed before it started. Email to action (AI) does not suggest removals yet.
+
 ## 2026-12-18 05:19 · Demo scenarios: a fresh policy in any golden state, in one click
 "New scenario policy" became a **Demo scenarios** menu on the broker home, so a reviewer can open every interesting state without doing the steps first: paid in full; Cyber corrected to Feb 22 ($35.00 due); Cyber corrected to Mar 8 ($35.00 credit, ready for Refund credit); GL raised to $2M/$4M from Jul 1 ($920.00 due); cancelled Jul 1 and $2,760.00 refunded. Each one is the paid scenario plus at most one more real action with the golden `expectedNetCents`, so the engine computes every number and a real Stripe test refund backs the cancelled one. No email is sent (Mailtrap's free plan has 50 a month). The seed still makes "paid in full". The Email to action box now names the three actions the AI can fill in, because "Suggest action" read as if it could do anything.
 

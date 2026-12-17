@@ -9,7 +9,7 @@ import { ledgerEntries, policies, users } from "@/server/db/schema";
 import { truncateAll } from "@/server/db/truncate";
 import { handleStripeEvent, listIntegrationEvents } from "@/server/services/eventService";
 import { applyPaymentIntent, startBankPayment, startCardPayment } from "@/server/services/paymentService";
-import { addCoverage, cancelPolicy, changeLimit, correctEffectiveDate, getPolicyWorkspace, issuePolicy, listPolicies, previewAddCoverage, previewCancellation, previewCorrection, previewLimitChange } from "@/server/services/policyService";
+import { addCoverage, cancelPolicy, changeLimit, correctEffectiveDate, getPolicyWorkspace, issuePolicy, listPolicies, previewAddCoverage, previewCancellation, previewCorrection, previewLimitChange, previewRemoveCoverage, removeCoverage } from "@/server/services/policyService";
 import { authenticate } from "@/server/services/userService";
 import { resendEmail } from "@/server/services/emailService";
 import { fakeMailer } from "@/server/test/fakeMailer";
@@ -380,6 +380,54 @@ describe("statement as recorded after a transaction (the debrief scenario, then 
 
   it("a transaction that is not on this policy gives nothing", async () => {
     expect(statementAsRecorded((await getPolicyWorkspace(policyId))!, "CVL-2027-000009-T1")).toBeNull();
+  });
+});
+
+describe("remove the Cyber add-on: the debrief scenario, fully paid", () => {
+  let policyId: string;
+  const workspace = async () => (await getPolicyWorkspace(policyId))!;
+  const remove = (effectiveDate: string, expectedNetCents: number, deps = {}) =>
+    removeCoverage(policyId, { code: "CYBER", effectiveDate, reason: "Customer no longer stores customer data", expectedNetCents }, brokerId, deps);
+
+  beforeEach(async () => {
+    policyId = await debriefScenario(); // balance 0
+  });
+
+  it("Preview from Jul 1 shows -$1,530.00 and +$610.00 for Mar 1 to Jul 1, net -$920.00, and writes nothing", async () => {
+    expect(await previewRemoveCoverage(policyId, { code: "CYBER", effectiveDate: "2027-07-01" })).toMatchObject({
+      lines: [
+        { type: "premium_reversal", amountCents: -153000 },
+        { type: "premium_charge", amountCents: 61000, calc: { coveredDays: 122, from: "2027-03-01", to: "2027-07-01" } },
+      ],
+      netCents: -92000,
+      newBalanceCents: -92000,
+    });
+    expect((await workspace()).timeline).toHaveLength(2);
+  });
+
+  it("Confirm posts T3, leaves a $920.00 credit for Refund credit, Cyber ends Jul 1, and emails an endorsement that says so", async () => {
+    const mailer = fakeMailer();
+    expect(await remove("2027-07-01", -92000, { mailer })).toEqual({ transactionDisplayId: "CVL-2027-000001-T3" });
+
+    const ws = await workspace();
+    expect(ws.timeline.at(-1)).toMatchObject({ type: "remove_coverage", effectiveDate: "2027-07-01", netCents: -92000 });
+    expect(ws.balanceCents).toBe(-92000);
+    expect(ws.refundableCreditCents).toBe(92000);
+    expect(ws.refunds).toEqual([]); // a credit from an endorsement waits for Refund credit
+    expect(ws.coverages.filter((c) => c.code === "CYBER").map((c) => [c.effectiveDate, c.endDate, c.supersededBy])).toEqual([
+      ["2027-03-01", "2028-01-01", "CVL-2027-000001-T3"],
+      ["2027-03-01", "2027-07-01", null],
+    ]);
+    expect(mailer.sent.at(-1)!.subject).toBe("Your policy was updated [CVL-2027-000001-T3]");
+    expect(await pdfText(mailer.sent.at(-1)!.attachments[0].content as Buffer)).toContain("Cyber Liability is removed from Jul 1, 2027");
+  });
+
+  it("refuses a stale net, General Liability, a date outside the term, and a cancelled policy", async () => {
+    await expect(remove("2027-07-01", -91000)).rejects.toThrow(PolicyChangedError);
+    await expect(removeCoverage(policyId, { code: "GL", effectiveDate: "2027-07-01", reason: "x", expectedNetCents: 0 }, brokerId)).rejects.toThrow(InvalidCoverageError);
+    await expect(remove("2028-01-01", 0)).rejects.toThrow(InvalidDateError);
+    await cancelPolicy(policyId, { cancelDate: "2027-07-01", reason: "Closed", expectedNetCents: -276000, expectedRefundCents: 276000 }, brokerId, { stripe: fakeStripe() });
+    await expect(remove("2027-07-01", -92000)).rejects.toThrow(PolicyNotActiveError);
   });
 });
 
