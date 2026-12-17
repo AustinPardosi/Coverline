@@ -9,11 +9,11 @@ export const ascii = (text: string) => text.replaceAll("−", "-");
 export const money = (cents: Cents, signed = false) => ascii(formatMoney(cents, { signed }));
 
 export type Insured = { legalName: string; addressLine1?: string | null; city?: string | null; state?: string | null; postalCode?: string | null };
-export type Head = { policyNumber: string; transactionDisplayId?: string; recordedAt: Date; insured: Insured }; // no transaction: a statement as of recordedAt
+export type Head = { policyNumber: string; transactionDisplayId?: string; certificateDisplayId?: string; recordedAt: Date; insured: Insured }; // neither: a statement as of recordedAt
 export type Line = { description: string; calc: Calc | null; amountCents: Cents; type?: string }; // type: a reversal's formula is −(…)
 
 // Design-system colours: ink, ink-muted, brand teal, line, marigold.
-const C = { ink: "#16201f", muted: "#5b6461", brand: "#155a52", line: "#dcd6c9", marigold: "#e8a33d" };
+export const C = { ink: "#16201f", muted: "#5b6461", brand: "#155a52", line: "#dcd6c9", marigold: "#e8a33d" };
 
 export const s = StyleSheet.create({
   page: { padding: 48, paddingBottom: 64, fontSize: 10, fontFamily: "Helvetica", color: C.ink },
@@ -43,6 +43,9 @@ function Mark() {
   );
 }
 
+const stamp = (head: Head) =>
+  head.transactionDisplayId ? `transaction ${head.transactionDisplayId} recorded` : head.certificateDisplayId ? `certificate ${head.certificateDisplayId} issued` : "statement as of";
+
 /** Every Coverline document: the sandbox banner, its title, the transaction that made it (or the moment of a statement), the insured, a footer. */
 export function Frame({ title, head, children }: { title: string; head: Head; children: ReactNode }) {
   const { insured } = head;
@@ -56,14 +59,14 @@ export function Frame({ title, head, children }: { title: string; head: Head; ch
         </View>
         <Text style={s.title}>{title}</Text>
         <Text style={s.muted}>
-          {`Startup Liability · policy ${head.policyNumber} · ${head.transactionDisplayId ? `transaction ${head.transactionDisplayId} recorded` : "statement as of"} ${formatMoment(head.recordedAt)}`}
+          {`Startup Liability · policy ${head.policyNumber} · ${stamp(head)} ${formatMoment(head.recordedAt)}`}
         </Text>
         <Section label="Named insured">
           <Text>{insured.legalName}</Text>
           {address && <Text style={s.muted}>{address}</Text>}
         </Section>
         {children}
-        <Text style={s.footer} fixed>{`${head.policyNumber} · ${head.transactionDisplayId ?? "Statement"} · Coverline (test sandbox)`}</Text>
+        <Text style={s.footer} fixed>{`${head.policyNumber} · ${head.transactionDisplayId ?? head.certificateDisplayId ?? "Statement"} · Coverline (test sandbox)`}</Text>
       </Page>
     </Document>
   );
