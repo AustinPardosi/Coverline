@@ -16,7 +16,8 @@ const Filter = z.object({
   direction: z.enum(direction.enumValues).optional().catch(undefined),
   outcome: z.enum(eventOutcome.enumValues).optional().catch(undefined),
 });
-const words = (value: string) => value.charAt(0).toUpperCase() + value.slice(1).replace(/_/g, " ");
+const NAMES: Record<string, string> = { openrouter: "OpenRouter" };
+const words = (value: string) => NAMES[value] ?? value.charAt(0).toUpperCase() + value.slice(1).replace(/_/g, " ");
 
 export default async function Page({ searchParams }: PageProps<"/broker/integrations">) {
   await requireRole("broker");

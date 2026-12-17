@@ -7,6 +7,7 @@ import { AiUnavailableError, NotFoundError, PolicyNotActiveError } from "@/domai
 import { RATING_V1 } from "@/domain/rating";
 import { formatDate, formatMoney } from "@/lib/format";
 import { db } from "@/server/db/client";
+import { logOutbound } from "./eventService";
 import { aiSuggestions, policyTransactions } from "@/server/db/schema";
 import { getAi, type AiClient } from "@/server/integrations/openrouter";
 import { getPolicyWorkspace, type PolicyWorkspace } from "./policyService";
@@ -66,13 +67,22 @@ const squash = (text: string) => text.replace(/\s+/g, " ").trim();
 
 type LoggedCall = { policyId: string; userId: string; kind: "email_to_action" | "explain_bill"; inputText: string; output: unknown; model: string; startedAt: number };
 
-/** One ai_suggestions row per model call, whatever came of it. */
+/**
+ * One ai_suggestions row per model call, whatever came of it (the input and the reply), and one outbound
+ * row in the integration log, like every Stripe and Mailtrap call: error when no usable reply came back.
+ */
 async function logCall(call: LoggedCall, status: "failed" | "rejected" | "suggested") {
   const { startedAt, ...values } = call;
-  const [row] = await db
-    .insert(aiSuggestions)
-    .values({ ...values, latencyMs: Date.now() - startedAt, status })
-    .returning({ id: aiSuggestions.id });
+  const latencyMs = Date.now() - startedAt;
+  const [row] = await db.insert(aiSuggestions).values({ ...values, latencyMs, status }).returning({ id: aiSuggestions.id });
+  const cause = (call.output as { error?: unknown } | null)?.error;
+  await logOutbound({
+    provider: "openrouter",
+    type: "POST /api/v1/chat/completions",
+    externalId: `ai:${row.id}`,
+    payload: { kind: call.kind, model: call.model, status, latencyMs },
+    error: status === "failed" ? (typeof cause === "string" ? cause : "The reply did not match the schema") : undefined,
+  });
   return row.id;
 }
 

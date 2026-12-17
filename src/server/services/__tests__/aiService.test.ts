@@ -7,6 +7,7 @@ import { aiSuggestions } from "@/server/db/schema";
 import { truncateAll } from "@/server/db/truncate";
 import type { AiClient, JsonRequest } from "@/server/integrations/openrouter";
 import { explainBill, getOpenSuggestion, recordConfirmation, suggestFromNote } from "@/server/services/aiService";
+import { listIntegrationEvents } from "@/server/services/eventService";
 import { correctEffectiveDate, getPolicyWorkspace, previewCorrection } from "@/server/services/policyService";
 import { createScenarioPolicy } from "@/server/services/scenarioService";
 import { seedDemoPeople } from "@/server/test/demoPeople";
@@ -100,6 +101,23 @@ describe("suggestFromNote", () => {
 
   it("is unavailable without a configured model", async () => {
     await expect(suggestFromNote(policyId, NOTE, brokerId, { ai: null })).rejects.toThrow(AiUnavailableError);
+  });
+
+  it("every model call is an outbound OpenRouter row in the integration log: processed with an answer, error with the cause", async () => {
+    await suggestFromNote(policyId, NOTE, brokerId, { ai: fakeAi(GOOD) });
+    const timeout = new AiUnavailableError(new Error("The operation was aborted due to timeout"));
+    await expect(suggestFromNote(policyId, NOTE, brokerId, { ai: fakeAi(timeout) })).rejects.toThrow(AiUnavailableError);
+
+    const calls = await logged();
+    const id = (status: string) => calls.find((c) => c.status === status)!.id;
+    const rows = await listIntegrationEvents({ provider: "openrouter" });
+    expect(rows.map((r) => [r.direction, r.type, r.externalId, r.outcome, r.error]).sort()).toEqual(
+      [
+        ["outbound", "POST /api/v1/chat/completions", `ai:${id("suggested")}`, "processed", null],
+        ["outbound", "POST /api/v1/chat/completions", `ai:${id("failed")}`, "error", "The operation was aborted due to timeout"],
+      ].sort(),
+    );
+    expect(rows.find((r) => r.outcome === "processed")!.payload).toMatchObject({ kind: "email_to_action", model: "test/model", status: "suggested" });
   });
 });
 
