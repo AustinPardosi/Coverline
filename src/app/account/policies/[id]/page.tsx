@@ -121,7 +121,7 @@ export default async function Page({ params }: PageProps<"/account/policies/[id]
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className={cn("block", replaced && "line-through decoration-line-strong")}>{t.title}</span>
-                    {replaced && <span className="block text-xs">Replaced by the correction below</span>}
+                    {replaced && <span className="block text-xs">Replaced by a change below</span>}
                   </span>
                   <Money cents={t.amountCents} signed className={cn("w-28 text-right", replaced && "line-through decoration-line-strong")} />
                   <span className="w-28 text-right">

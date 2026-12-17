@@ -9,11 +9,13 @@ import { ledgerEntries, policies, users } from "@/server/db/schema";
 import { truncateAll } from "@/server/db/truncate";
 import { handleStripeEvent, listIntegrationEvents } from "@/server/services/eventService";
 import { applyPaymentIntent, startBankPayment, startCardPayment } from "@/server/services/paymentService";
-import { addCoverage, cancelPolicy, correctEffectiveDate, getPolicyWorkspace, issuePolicy, listPolicies, previewAddCoverage, previewCancellation, previewCorrection } from "@/server/services/policyService";
+import { addCoverage, cancelPolicy, changeLimit, correctEffectiveDate, getPolicyWorkspace, issuePolicy, listPolicies, previewAddCoverage, previewCancellation, previewCorrection, previewLimitChange } from "@/server/services/policyService";
 import { authenticate } from "@/server/services/userService";
 import { resendEmail } from "@/server/services/emailService";
 import { fakeMailer } from "@/server/test/fakeMailer";
 import { fakeStripe, stripeEvent } from "@/server/test/fakeStripe";
+import { pdfText } from "@/server/test/pdfText";
+import { traceStatement } from "@/server/services/traceService";
 
 const newco = (overrides: { email?: string; includeCyber?: boolean; termStartDate?: string; expectedNetCents?: number } = {}) => ({
   customer: { legalName: "Newco Robotics Inc.", email: overrides.email ?? "founder@newco.test", city: "Oakland", state: "CA" },
@@ -334,6 +336,64 @@ describe("correct the effective date (T3): the debrief scenario", () => {
     await db.update(policies).set({ status: "cancelled" }).where(eq(policies.id, policyId));
     await expect(correct("2027-02-22", 3500)).rejects.toThrow(PolicyNotActiveError);
     expect((await workspace()).timeline).toHaveLength(2);
+  });
+});
+
+describe("change General Liability's limits: the debrief scenario, fully paid", () => {
+  let policyId: string;
+  const workspace = async () => (await getPolicyWorkspace(policyId))!;
+  const change = (limit: "1M/2M" | "2M/4M", effectiveDate: string, expectedNetCents: number, deps = {}) =>
+    changeLimit(policyId, { limit, effectiveDate, reason: "Customer signed a contract that needs $2M", expectedNetCents }, brokerId, deps);
+
+  beforeEach(async () => {
+    policyId = await debriefScenario(); // balance 0
+  });
+
+  it("Preview of $2M/$4M from Jul 1 shows -$3,650.00, +$1,810.00 and +$2,760.00, net +$920.00, and writes nothing", async () => {
+    const preview = await previewLimitChange(policyId, { limit: "2M/4M", effectiveDate: "2027-07-01" });
+
+    expect(preview).toMatchObject({
+      lines: [
+        { type: "premium_reversal", amountCents: -365000, description: "Reversal of L-000001: General Liability premium, Jan 1 2027 to Jan 1 2028 (365 days)" },
+        { type: "premium_charge", amountCents: 181000, calc: { annualPremiumCents: 365000, coveredDays: 181 } },
+        { type: "premium_charge", amountCents: 276000, calc: { annualPremiumCents: 547500, coveredDays: 184 } },
+      ],
+      netCents: 92000,
+      newBalanceCents: 92000,
+    });
+    expect((await workspace()).timeline).toHaveLength(2);
+  });
+
+  it("Confirm posts T3 and emails an endorsement naming the new limits; GL reads as two stretches and $920.00 is due", async () => {
+    const mailer = fakeMailer();
+    expect(await change("2M/4M", "2027-07-01", 92000, { mailer })).toEqual({ transactionDisplayId: "CVL-2027-000001-T3" });
+
+    const ws = await workspace();
+    expect(ws.timeline.at(-1)).toMatchObject({ type: "change_limit", effectiveDate: "2027-07-01", netCents: 92000 });
+    expect(ws.coverages.filter((c) => c.code === "GL").map((c) => [c.limitLabel, c.effectiveDate, c.endDate, c.supersededBy])).toEqual([
+      ["$1M per occurrence, $2M aggregate", "2027-01-01", "2028-01-01", "CVL-2027-000001-T3"],
+      ["$1M per occurrence, $2M aggregate", "2027-01-01", "2027-07-01", null],
+      ["$2M per occurrence, $4M aggregate", "2027-07-01", "2028-01-01", null],
+    ]);
+    expect([ws.balanceCents, ws.premiumCents]).toEqual([92000, 610000]);
+    expect(traceStatement(ws, "policyholder").slice(-2).map((t) => [t.title, t.formula])).toEqual([
+      ["General Liability ($1M/$2M) premium", "$3,650.00 × 181 ÷ 365 = $1,810.00"],
+      ["General Liability ($2M/$4M) premium", "$5,475.00 × 184 ÷ 365 = $2,760.00"],
+    ]);
+    expect(mailer.sent.at(-1)!.subject).toBe("Your policy was updated [CVL-2027-000001-T3]");
+    // two live General Liability stretches still list as one coverage on the broker home
+    expect((await listPolicies()).rows[0].coverageCodes).toEqual(["GL", "CYBER"]);
+    const text = pdfText(mailer.sent.at(-1)!.attachments[0].content as Buffer);
+    expect(text).toContain("General Liability's limits change to $2M per occurrence, $4M aggregate from Jul 1, 2027");
+  });
+
+  it("a stale dialog is asked to preview again; the same limit, a date outside the term and a cancelled policy are refused, writing nothing", async () => {
+    await expect(change("2M/4M", "2027-07-01", 182500)).rejects.toThrow(PolicyChangedError);
+    await expect(change("1M/2M", "2027-07-01", 0)).rejects.toThrow(new InvalidCoverageError("General Liability already has $1M per occurrence, $2M aggregate on Jul 1 2027."));
+    await expect(change("2M/4M", "2028-01-01", 0)).rejects.toThrow(InvalidDateError);
+    await cancelPolicy(policyId, { cancelDate: "2027-07-01", reason: "Closed", expectedNetCents: -276000, expectedRefundCents: 276000 }, brokerId, { stripe: fakeStripe() });
+    await expect(change("2M/4M", "2027-07-01", 92000)).rejects.toThrow(PolicyNotActiveError);
+    expect((await workspace()).timeline.map((t) => t.type)).not.toContain("change_limit");
   });
 });
 

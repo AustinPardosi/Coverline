@@ -15,7 +15,7 @@
 [![Postgres](https://img.shields.io/badge/Postgres-Neon-4169e1?logo=postgresql&logoColor=white)](drizzle/)
 [![Stripe](https://img.shields.io/badge/Stripe-test_mode-635bff?logo=stripe&logoColor=white)](#integrations)
 [![Mailtrap](https://img.shields.io/badge/Mailtrap-Email_Sandbox-22d172)](#integrations)
-[![Tests](https://img.shields.io/badge/tests-227_passing-e8a33d?logo=vitest&logoColor=white)](#testing)
+[![Tests](https://img.shields.io/badge/tests-237_passing-e8a33d?logo=vitest&logoColor=white)](#testing)
 
 **[Live app](https://coverline-beta.vercel.app)** · **[Video](#try-it)** · **[Reviewer path](#reviewer-path-2-minutes)** · **[Decision log](docs/decision-log.md)** · **[Spec](docs/SPEC.md)**
 
@@ -74,7 +74,8 @@ The sign-in page has a one-click button for each role. Everything runs in test m
 3. Click **Confirm and post**. The original charge stays on the statement, struck through and marked as reversed, and the policy now shows **$35.00 due**. An endorsement PDF is emailed to the Mailtrap sandbox.
 4. Click the **+$1,565.00** line. The trace drawer shows the formula ($1,825.00 × 313 ÷ 365), the transaction behind the line, and the balance before and after it.
 5. Sign in as the **policyholder**, open the policy and click **Explain my bill**. Then pay the $35.00 with card `4242 4242 4242 4242`.
-6. Still as the policyholder, make a **certificate of insurance** for "BigCo Inc." and click **Check it**. That public page is what BigCo sees. Correct or cancel the policy as the broker, and the same link says so.
+6. Back as the broker, click **Change limits**, pick **$2M per occurrence, $4M aggregate** from **Jul 1, 2027** and preview: −$3,650.00, +$1,810.00 for Jan 1 to Jul 1 at the old limits, +$2,760.00 for Jul 1 to Jan 1 at the new ones, net **+$920.00**.
+7. As the policyholder, make a **certificate of insurance** for "BigCo Inc." and click **Check it**. That public page is what BigCo sees. Correct or cancel the policy as the broker, and the same link says so.
 
 You can also paste the broker's note into **Email to action** on the policy page. The AI fills in the same correction form, and you still preview and confirm.
 
@@ -138,6 +139,7 @@ Rule of thumb: every day earlier adds $5.00, and every day later takes $5.00 off
 - **Issue a policy** for a new customer, with a live premium preview. A policyholder login is created automatically
 - **Add coverage** (Cyber) from any date in the term
 - **Correct an effective date** with a reversal and a new charge, never an edit
+- **Change General Liability's limits** mid-term, $1M/$2M or $2M/$4M: the stretch's charge is reversed and re-billed at the old limits up to the date and the new ones from it
 - **Cancel** pro-rata. The return premium and the refund are computed and sent
 - **Payments and refunds** with their Stripe IDs, each linked to the Stripe test dashboard
 - **Refund credit**, **Retry refund**, and **Cancel pending payment** for a stuck bank debit
@@ -162,7 +164,7 @@ Rule of thumb: every day earlier adds $5.00, and every day later takes $5.00 off
 - **Pay by card** with Stripe Checkout. The return page asks Stripe itself, so a late webhook never leaves the payment waiting
 - **Pay by bank** (US ACH), with pending shown honestly and never counted as paid. The page updates by itself when it clears or fails
 - **History** in plain words: what changed, why, and when it took effect vs when it was recorded
-- **Statement** in plain words, never internal codes, with a running balance. A charge replaced by a correction stays on it, struck through and marked replaced. **Download statement (PDF)** gives the same lines, formulas and balances as of that moment
+- **Statement** in plain words, never internal codes, with a running balance. A charge replaced by a correction or a limit change stays on it, struck through and marked replaced. **Download statement (PDF)** gives the same lines, formulas and balances as of that moment
 - **"Why this amount?"** on every line: the formula in words
 - **Explain my bill** (AI): a short explanation that is checked against the statement before it is shown
 - **Documents:** declarations, endorsements and cancellation notice as PDFs, the same bytes that were emailed
@@ -467,9 +469,9 @@ Rules that matter are enforced as low in the stack as possible, so a bug in one 
 ## Testing
 
 ```text
-src/domain/__tests__        72 tests   engine + money + earned premium: every golden number, exact to the cent
+src/domain/__tests__        79 tests   engine + money + earned premium: every golden number, exact to the cent
 src/lib/__tests__           16 tests   formatting (cents, signs, UTC dates, Stripe dashboard links)
-src/server/**/__tests__    139 tests   services on a real Postgres 18 (Docker); Stripe, Mailtrap and OpenRouter faked at the boundary
+src/server/**/__tests__    142 tests   services on a real Postgres 18 (Docker); Stripe, Mailtrap and OpenRouter faked at the boundary
 ```
 
 CI (GitHub Actions, `.github/workflows/ci.yml`) runs typecheck, lint and every test, services included on a Postgres 18 container, on each push to `main` and each pull request.
@@ -531,7 +533,7 @@ npm run dev                  # http://localhost:3000
 
 ```bash
 npm run test:db              # Postgres 18 in Docker on 127.0.0.1:54329, used only by the service tests
-npm test                     # 227 tests
+npm test                     # 237 tests
 npm run typecheck && npm run lint
 ```
 

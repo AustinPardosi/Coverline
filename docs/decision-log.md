@@ -2,6 +2,14 @@
 
 Newest at the top. Times are local (WIB, UTC+7). Entries marked "planning" were made on 2026-12-17 while writing the spec, before the 48-hour trial window started; their exact times were not recorded.
 
+## 2026-12-18 05:08 · Change General Liability's limits mid-term, by reverse-and-rebill
+A customer's new contract often asks for higher limits partway through the year. The spec has no limit options, so these choices are ours:
+- **Two options, GL only.** $1M per occurrence / $2M aggregate at $3,650.00 a year (`RATING_V1`), and $2M / $4M at $5,475.00, 1.5 times, an assumed increased-limits factor. Cyber keeps its one limit.
+- **Reverse and re-bill, the same as a correction.** A coverage row keeps exactly one charge, so the change supersedes the General Liability row in force on the date, reverses its whole charge and adds two rows: the old limits from the row's start to the date (left out when the date is the row's start) and the new limits from the date to the row's end. Each new charge is `proRata(annual, days, termDays)` with its own `calc`, so the trace drawer and the statement explain it like any other line. Golden case: Jul 1, 2027 on the scenario policy posts −$3,650.00, +$1,810.00 (181 days), +$2,760.00 (184 days), net +$920.00.
+- **Out of sequence.** A change dated before an earlier one only re-bills the stretch it falls in, so the later change keeps its date and limits. The new limits run to the end of that stretch, not to the term end.
+- **Cancellation needs nothing new.** It already works per coverage row, so each stretch returns its own unused days and earned premium stays exact.
+- **Same rules as other endorsements:** active policies only, a date inside the term, different from the limits already in force on that date, preview then confirm with the previewed net, an endorsement PDF emailed. Email to action (AI) does not suggest limit changes yet.
+
 ## 2026-12-18 04:53 · Certificates of insurance, with a public link that checks them
 Startups need proof of coverage to sign with customers and landlords, so the policyholder (or the broker for them) can make a certificate of insurance. It goes past the spec, so these choices are ours:
 - **Not a transaction, not a document.** It changes nothing on the policy and moves no money, so it has no preview step, no ledger lines, no timeline entry and no email (Mailtrap's free plan allows 50 a month). It has its own table, `certificates`, numbered `COI-000001`. Like every document, the PDF is rendered once and stored; downloads serve those bytes.

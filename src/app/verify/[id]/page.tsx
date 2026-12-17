@@ -27,7 +27,7 @@ function CoverageTable({ caption, coverage }: { caption: string; coverage: Certi
           </TableHeader>
           <TableBody>
             {coverage.map((c) => (
-              <TableRow key={c.code}>
+              <TableRow key={`${c.code}:${c.effectiveDate}`}>
                 <TableCell className="font-medium">{c.name}</TableCell>
                 <TableCell>{c.limitLabel}</TableCell>
                 <TableCell>{formatDate(c.effectiveDate)}</TableCell>

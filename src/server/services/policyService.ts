@@ -1,8 +1,8 @@
 import { hash } from "bcryptjs";
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
-import { buildStatement, payableNowCents, planAddCoverage, planCancellation, planCorrection, planIssue, planRefundAllocation, refundableCreditCents } from "@/domain/engine";
+import { buildStatement, payableNowCents, planAddCoverage, planCancellation, planCorrection, planIssue, planLimitChange, planRefundAllocation, refundableCreditCents } from "@/domain/engine";
 import { EmailTakenError, NotFoundError, PolicyChangedError } from "@/domain/errors";
-import { RATING_V1 } from "@/domain/rating";
+import { GL_LIMITS, type GlLimit, RATING_V1 } from "@/domain/rating";
 import type { Calc, Cents, CoverageCode, IsoDate, Plan, PolicyState } from "@/domain/types";
 import { DEMO_PASSWORD } from "@/lib/demo";
 import { formatDate } from "@/lib/format";
@@ -331,6 +331,38 @@ export async function correctEffectiveDate(policyId: string, input: CorrectionIn
   return { transactionDisplayId };
 }
 
+export type LimitChangeInput = { limit: GlLimit; effectiveDate: IsoDate };
+
+/** Preview: the stretch the date falls in reversed and re-billed at the old and new limits; nothing written. */
+export async function previewLimitChange(policyId: string, input: LimitChangeInput) {
+  const state = await loadState(db, policyId);
+  return preview(state, planLimitChange(state, input));
+}
+
+/** General Liability's limits from a date, under the policy lock; refuses if the net is not what the broker previewed. */
+export async function changeLimit(policyId: string, input: LimitChangeInput & { reason: string; expectedNetCents: Cents }, actorUserId: string, deps: EmailDeps = {}) {
+  const { transactionDisplayId, emailId } = await db.transaction(async (tx) => {
+    const state = await lockAndLoad(tx, policyId);
+    const plan = planLimitChange(state, input);
+    if (plan.netCents !== input.expectedNetCents) throw new PolicyChangedError();
+    const t = await insertTransaction(tx, state, { type: "change_limit", effectiveDate: input.effectiveDate, reason: input.reason, actorUserId, input });
+    await postPlan(tx, policyId, t.id, plan);
+    const changed = plan.newCoverages.at(-1)!;
+    const pdf = await renderEndorsement({
+      head: head(state, t),
+      change: `General Liability's limits change to ${GL_LIMITS[input.limit].limitLabel} from ${formatDate(changed.effectiveDate)} to ${formatDate(changed.endDate)}. That stretch's charge is reversed and re-billed: the old limit up to the change, the new one from it.`,
+      effectiveDate: input.effectiveDate,
+      reason: input.reason,
+      lines: plan.entries,
+      netCents: plan.netCents,
+    });
+    const { emailId } = await fileDocument(tx, state, t, "endorsement", "Your policy was updated", pdf, deps);
+    return { transactionDisplayId: t.displayId, emailId };
+  });
+  await sendQueuedEmail(emailId, deps);
+  return { transactionDisplayId };
+}
+
 const COVERAGE_ORDER = { GL: 0, CYBER: 1 } as const;
 const PREMIUM_TYPES = new Set(["premium_charge", "premium_reversal", "return_premium"]);
 
@@ -464,7 +496,14 @@ export async function getPolicyWorkspace(policyId: string) {
         createdSeq: txn.get(c.createdByTransactionId)!.seq,
         supersededBy: c.supersededByTransactionId ? txn.get(c.supersededByTransactionId)!.displayId : null,
       }))
-      .sort((a, b) => COVERAGE_ORDER[a.code] - COVERAGE_ORDER[b.code] || a.createdSeq - b.createdSeq),
+      // By coverage, replaced rows first (history), then by date: General Liability's stretches after limit changes read in order.
+      .sort(
+        (a, b) =>
+          COVERAGE_ORDER[a.code] - COVERAGE_ORDER[b.code] ||
+          Number(!a.supersededBy) - Number(!b.supersededBy) ||
+          a.effectiveDate.localeCompare(b.effectiveDate) ||
+          a.createdSeq - b.createdSeq,
+      ),
     timeline: transactions.map(({ transaction: t, actorName }) => ({
       id: t.id,
       displayId: t.displayId,
@@ -512,7 +551,8 @@ export async function listPolicies(search = "") {
       termStart: policies.termStartDate,
       termEnd: policies.termEndDate,
       cancelEffectiveDate: policies.cancelEffectiveDate,
-      coverageCodes: sql<CoverageCode[]>`array(select ${coverages.code}::text from ${coverages} where ${coverages.policyId} = ${policies.id} and ${coverages.supersededByTransactionId} is null order by ${coverages.code})`,
+      // distinct: after a limit change General Liability has two live stretches
+      coverageCodes: sql<CoverageCode[]>`array(select live.code::text from (select distinct ${coverages.code} as code from ${coverages} where ${coverages.policyId} = ${policies.id} and ${coverages.supersededByTransactionId} is null) live order by live.code)`,
       balanceCents: sql<number>`coalesce(sum(${ledgerEntries.amountCents}), 0)::bigint`.mapWith(Number),
       premiumCents: sql<number>`coalesce(sum(${ledgerEntries.amountCents}) filter (where ${inArray(ledgerEntries.type, ["premium_charge", "premium_reversal", "return_premium"])}), 0)::bigint`.mapWith(Number),
       lastActivityAt: lastActivity.mapWith(policies.createdAt),

@@ -1,6 +1,6 @@
-import { formatDate } from "@/lib/format";
+import { formatDate, shortLimit } from "@/lib/format";
 
-type Coverage = { id: string; name: string; effectiveDate: string; endDate: string };
+type Coverage = { id: string; name: string; limitLabel: string; effectiveDate: string; endDate: string };
 
 const day = (iso: string) => Date.parse(iso) / 86_400_000; // date strings are UTC days
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -22,11 +22,13 @@ export function CoverageTerm({ termStart, termEnd, coverages, cancelled }: { ter
     <div className="space-y-2 rounded-md border border-line bg-surface p-4">
       {coverages.map((c) => {
         const left = pct(c.effectiveDate);
+        const stretches = coverages.some((o) => o.name === c.name && o.limitLabel !== c.limitLabel); // limits changed mid-term
         const width = pct(c.endDate) - left;
         return (
           <div key={c.id} className="grid items-center gap-x-4 gap-y-1 sm:grid-cols-[11rem_1fr]">
             <div className="min-w-0">
               <p className="truncate text-sm font-medium">{c.name}</p>
+              {stretches && <p className="truncate text-xs text-ink-muted">{shortLimit(c.limitLabel)}</p>}
               <p className="text-xs text-ink-muted">
                 {width > 0 ? `${formatDate(c.effectiveDate)} to ${formatDate(c.endDate)}` : "Cancelled before it started"}
               </p>

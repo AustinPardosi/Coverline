@@ -78,7 +78,7 @@ The login page has two buttons, “Continue as broker” and “Continue as poli
 
 Every amount in Coverline comes from one formula, rounded once to the cent and stored as whole cents. All money is USD.
 
-```latex
+```math
 \text{amount} = \operatorname{round}\left(\frac{\text{annual premium} \times \text{covered days}}{\text{term days}}\right)
 ```
 

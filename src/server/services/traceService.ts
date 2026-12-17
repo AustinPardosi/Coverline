@@ -1,6 +1,6 @@
 // The trace drawer and "Why this amount?": every statement line explained from its calc, its description and the records behind it.
 // The broker gets IDs, Stripe and Mailtrap references; the policyholder gets the same numbers in plain words.
-import { formatDate, formatFormula, formatMoment, formatMoney, TRANSACTION_LABEL, WHAT_HAPPENED } from "@/lib/format";
+import { formatDate, formatFormula, formatMoment, formatMoney, shortLimit, TRANSACTION_LABEL, WHAT_HAPPENED } from "@/lib/format";
 import type { PolicyWorkspace } from "./policyService";
 
 export type Audience = "broker" | "policyholder";
@@ -33,7 +33,9 @@ export function traceStatement(ws: PolicyWorkspace, audience: Audience): Trace[]
     const amount = line.amountCents;
     const money = formatMoney(Math.abs(amount));
     const coverage = line.coverageId ? coverages.get(line.coverageId) : undefined;
-    const name = coverage?.name ?? "";
+    // After a limit change a coverage has stretches at different limits: name the limit so they read apart.
+    const limit = coverage && ws.coverages.some((o) => o.code === coverage.code && o.limitLabel !== coverage.limitLabel) ? coverage.limitLabel : null;
+    const name = coverage ? (limit ? `${coverage.name} (${shortLimit(limit)})` : coverage.name) : "";
     const payment = line.paymentId ? payments.get(line.paymentId) : undefined;
     const refund = line.refundId ? refunds.get(line.refundId) : undefined;
     const refundedPayment = refund && payments.get(refund.paymentId);

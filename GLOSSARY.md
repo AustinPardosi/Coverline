@@ -37,18 +37,25 @@ When Coverline learned of a change. Always the real moment it was entered; it ca
 _Avoid_: created date, booking date
 
 **Transaction**:
-One recorded change to a policy: new business, add coverage, correction or cancellation.
+One recorded change to a policy: new business, add coverage, correction, limit change or cancellation.
 _Avoid_: change, event (an event is a message from Stripe)
 
 **Endorsement**:
-A mid-term change to a policy's coverage (adding Cyber or correcting its effective date), and the document sent for it.
+A mid-term change to a policy's coverage (adding Cyber, correcting its effective date or changing General Liability's limits), and the document sent for it.
 
 **Correction**:
 An endorsement that fixes a coverage's effective date that was recorded wrongly. It never edits the old charge; it reverses it and charges again.
 _Avoid_: edit, amendment, adjustment
 
+**Limit change**:
+An endorsement that changes General Liability's limits from a date: $1M per occurrence / $2M aggregate, or $2M / $4M at 1.5 times the premium. The coverage stretch the date falls in is reversed and re-billed in two stretches: the old limits up to the date, the new ones from it.
+_Avoid_: upgrade, increased limits endorsement
+
+**Stretch**:
+One coverage row of a coverage that a limit change split by date. General Liability can have several, each with its own limits and its own charge.
+
 **Replaced coverage**:
-A coverage whose dates a correction superseded. It stays visible next to the coverage that replaced it.
+A coverage row that a correction or a limit change superseded. It stays visible next to the coverage that replaced it.
 _Avoid_: deleted, old coverage
 
 **Cancellation**:

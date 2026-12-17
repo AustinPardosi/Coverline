@@ -125,6 +125,34 @@ export async function correctEffectiveDate(policyId: string, formData: FormData)
   }
 }
 
+const LimitChangeInput = z.object({ limit: z.enum(["1M/2M", "2M/4M"], "Pick the new limits."), effectiveDate: day("Pick the date the new limits start.") });
+
+/** Preview: General Liability's stretch reversed and re-billed at the old and new limits, nothing written. */
+export async function previewLimitChange(policyId: string, formData: FormData): Promise<ActionResult<policyService.MoneyPreview>> {
+  await requireRole("broker");
+  const input = LimitChangeInput.safeParse(Object.fromEntries(formData));
+  if (!input.success) return invalid(input.error);
+  try {
+    return { ok: true, data: await policyService.previewLimitChange(policyId, input.data) };
+  } catch (error) {
+    return toFailure(error);
+  }
+}
+
+/** Confirm the limit change with the net the broker previewed. */
+export async function changeLimit(policyId: string, formData: FormData): Promise<ActionResult<{ transactionDisplayId: string }>> {
+  const session = await requireRole("broker");
+  const input = LimitChangeInput.extend(Confirmed.shape).safeParse(Object.fromEntries(formData));
+  if (!input.success) return invalid(input.error);
+  try {
+    const data = await policyService.changeLimit(policyId, input.data, session.userId);
+    revalidatePath(`/broker/policies/${policyId}`);
+    return { ok: true, data };
+  } catch (error) {
+    return toFailure(error);
+  }
+}
+
 const CancellationInput = z.object({ cancelDate: day("Pick the cancel date.") });
 const ExpectedRefund = z.object({ expectedRefundCents: z.coerce.number().int().min(0) });
 

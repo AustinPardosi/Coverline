@@ -44,7 +44,7 @@ export function Statement(p: StatementProps) {
             <Text style={date}>{formatDate(l.date)}</Text>
             <View style={s.grow}>
               <Text style={l.replaced ? [s.muted, { textDecoration: "line-through" }] : undefined}>{l.title}</Text>
-              {l.replaced && <Text style={s.muted}>Replaced by the correction below</Text>}
+              {l.replaced && <Text style={s.muted}>Replaced by a change below</Text>}
               {l.formula && <Text style={s.muted}>{ascii(l.formula)}</Text>}
             </View>
             <Text style={s.amount}>{money(l.amountCents, true)}</Text>

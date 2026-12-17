@@ -1,4 +1,4 @@
-import { Ban, CalendarClock, CalendarDays, ChevronRight, CircleCheck, CreditCard, Download, FileBadge, FileText, GitCommitVertical, Plus, ScrollText } from "lucide-react";
+import { Ban, CalendarClock, CalendarDays, ChevronRight, CircleCheck, CreditCard, Download, FileBadge, FileText, GitCommitVertical, Plus, Scale, ScrollText } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
@@ -18,12 +18,12 @@ import { StatusBadge } from "@/components/StatusBadge";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { RATING_V1 } from "@/domain/rating";
+import { GL_LIMITS, RATING_V1 } from "@/domain/rating";
 import { DEMO_PASSWORD } from "@/lib/demo";
 import { DOCUMENT_KIND, formatDate, formatMoment, formatMoney, stripeDashboardUrl } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { checkEmails, resendEmail } from "@/server/actions/emailActions";
-import { addCoverage, cancelPolicy, correctEffectiveDate, previewAddCoverage, previewCancellation, previewCorrection } from "@/server/actions/policyActions";
+import { addCoverage, cancelPolicy, changeLimit, correctEffectiveDate, previewAddCoverage, previewCancellation, previewCorrection, previewLimitChange } from "@/server/actions/policyActions";
 import { refundCredit, retryRefund } from "@/server/actions/refundActions";
 import { requireRole } from "@/server/auth/guards";
 import { getAi } from "@/server/integrations/openrouter";
@@ -74,6 +74,7 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
   const cancelled = policy.status === "cancelled";
   const lastDay = new Date(Date.parse(policy.termEnd) - 86_400_000).toISOString().slice(0, 10); // the term end itself is not covered
   const liveCyber = ws.coverages.find((c) => c.code === "CYBER" && !c.supersededBy);
+  const liveGl = ws.coverages.filter((c) => c.code === "GL" && !c.supersededBy);
   const aiOn = !cancelled && getAi() !== null; // no OpenRouter key: no Email to action
   const suggestion = aiOn && typeof suggestionId === "string" ? await getOpenSuggestion(suggestionId, policy.id) : null;
   const suggested = (action: Suggestion["action"]) => (suggestion?.action === action ? suggestion : null);
@@ -201,6 +202,48 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
                 </Field>
                 <Field label="Reason">
                   <Input name="reason" required placeholder="e.g. Customer gave the wrong start date" defaultValue={correct?.reason} />
+                </Field>
+              </MoneyDialog>
+            )}
+            {!cancelled && (
+              <MoneyDialog
+                key="limits"
+                trigger={
+                  <>
+                    <Scale />
+                    Change limits
+                  </>
+                }
+                title="Change General Liability's limits"
+                confirmLabel="Confirm and post"
+                preview={previewLimitChange.bind(null, policy.id)}
+                confirm={changeLimit.bind(null, policy.id)}
+              >
+                <div className="space-y-1 text-sm">
+                  {liveGl.map((c) => (
+                    <p key={c.id}>
+                      <strong className="font-semibold">{c.limitLabel}</strong> from {formatDate(c.effectiveDate)} to {formatDate(c.endDate)}
+                    </p>
+                  ))}
+                  <p className="text-ink-muted">
+                    The new limits run from the date you pick to the end of the stretch it falls in. That stretch&apos;s charge is reversed and re-billed at the
+                    old limits up to the date and the new ones from it.
+                  </p>
+                </div>
+                <Field label="New limits">
+                  <select name="limit" defaultValue={liveGl.at(-1)?.limitLabel === GL_LIMITS["2M/4M"].limitLabel ? "1M/2M" : "2M/4M"} className="h-9 w-full rounded-sm border border-line-strong bg-surface px-2.5 text-sm">
+                    {Object.entries(GL_LIMITS).map(([key, o]) => (
+                      <option key={key} value={key}>
+                        {o.limitLabel}, {formatMoney(o.annualCents)} a year
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="Effective date" hint={`Inside the term, ${formatDate(policy.termStart)} to ${formatDate(policy.termEnd)}.`}>
+                  <Input type="date" name="effectiveDate" min={policy.termStart} max={lastDay} required />
+                </Field>
+                <Field label="Reason">
+                  <Input name="reason" required placeholder="e.g. Customer's new contract requires $2M per occurrence" />
                 </Field>
               </MoneyDialog>
             )}

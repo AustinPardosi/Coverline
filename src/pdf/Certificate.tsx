@@ -40,7 +40,7 @@ export function Certificate(p: CertificateProps) {
           <Text style={col.date}>Expires</Text>
         </View>
         {p.coverage.map((c) => (
-          <View key={c.code} style={s.row}>
+          <View key={`${c.code}:${c.effectiveDate}`} style={s.row}>
             <Text style={col.coverage}>{c.name}</Text>
             <Text style={col.limit}>{c.limitLabel}</Text>
             <Text style={col.policy}>{p.head.policyNumber}</Text>

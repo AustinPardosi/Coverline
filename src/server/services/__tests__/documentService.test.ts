@@ -266,7 +266,7 @@ describe("statement PDF (on request, as of now)", () => {
       "Newco Robotics Inc.",
       "General Liability premium",
       "$3,650.00 × 365 ÷ 365 = $3,650.00",
-      "Replaced by the correction below",
+      "Replaced by a change below",
       "Earlier Cyber Liability charge taken back",
       "-($1,825.00 × 306 ÷ 365) = -$1,530.00",
       "$1,825.00 × 313 ÷ 365 = $1,565.00",

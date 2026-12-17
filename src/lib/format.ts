@@ -6,6 +6,7 @@ export const TRANSACTION_LABEL = {
   new_business: "New business",
   add_coverage: "Endorsement: add coverage",
   correct_effective_date: "Correction: effective date",
+  change_limit: "Endorsement: change limits",
   cancellation: "Cancellation",
 } as const;
 
@@ -14,6 +15,7 @@ export const WHAT_HAPPENED = {
   new_business: "Your policy was issued",
   add_coverage: "Coverage was added to your policy",
   correct_effective_date: "A start date on your policy was corrected",
+  change_limit: "Your General Liability limits were changed",
   cancellation: "Your policy was cancelled",
 } as const;
 
@@ -54,3 +56,6 @@ export function stripeDashboardUrl(id: string): string {
   const kind = id.startsWith("cus_") ? "customers" : id.startsWith("re_") ? "refunds" : "payments";
   return `https://dashboard.stripe.com/test/${kind}/${id}`;
 }
+
+/** "$2M per occurrence, $4M aggregate" → "$2M/$4M": names a General Liability stretch after a limit change. */
+export const shortLimit = (limitLabel: string) => limitLabel.replace(" per occurrence, ", "/").replace(" aggregate", "");
