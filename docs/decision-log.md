@@ -2,6 +2,9 @@
 
 Newest at the top. Times are local (WIB, UTC+7). Entries marked "planning" were made on 2026-12-17 while writing the spec, before the 48-hour trial window started; their exact times were not recorded.
 
+## 2026-12-18 06:46 · Earned premium report opens inside the book
+The report opened on today. Every demo term starts on Jan 1, 2027 or later, so today (December 2026) showed $0.00 earned on every policy, which reads as broken. Now it opens on today only while today is inside the book (first term start to last term end). Before every term it opens half-way through the first one (the first quarter start 6 months in: Jul 1, 2027 for the demo, the golden cancel date), and after every term on the last term's end, when everything is earned. A line says why it did not open on today, the start of each quarter is one click away, and "Today" still shows today. The engine still gets the date as an argument; only the page picks it.
+
 ## 2026-12-18 06:31 · Commission report at 15% per transaction
 The broker is paid commission and the spec had no report for it. The user chose the rate (15%); the rest is ours:
 - **One rate for the book, in the domain** (`COMMISSION_RATE`, 1500 basis points), like `RATING_V1`. Per-carrier or per-policy rates would be copied onto the policy at issue, the way the annual premium is copied onto the coverage.

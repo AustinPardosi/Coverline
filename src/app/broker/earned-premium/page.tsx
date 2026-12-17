@@ -7,11 +7,13 @@ import { StatusBadge } from "@/components/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { reportDates } from "@/domain/earned";
 import { InvalidDateError } from "@/domain/errors";
 import { RATING_V1 } from "@/domain/rating";
 import { formatDate, formatFormula, formatMoney } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import { requireRole } from "@/server/auth/guards";
-import { earnedPremiumReport } from "@/server/services/reportService";
+import { bookSpan, earnedPremiumReport } from "@/server/services/reportService";
 
 export const metadata: Metadata = { title: "Earned premium · Coverline" };
 
@@ -32,8 +34,10 @@ function EarnedBar({ earned, premium, className }: { earned: number; premium: nu
 export default async function Page({ searchParams }: PageProps<"/broker/earned-premium">) {
   await requireRole("broker");
   const { asOf: asked } = await searchParams;
-  const today = new Date().toISOString().slice(0, 10); // the page's default; the engine is always given its date
-  const asOf = typeof asked === "string" && /^\d{4}-\d{2}-\d{2}$/.test(asked) ? asked : today;
+  const today = new Date().toISOString().slice(0, 10); // where the page opens from; the engine is always given its date
+  const opening = reportDates(today, await bookSpan());
+  const picked = typeof asked === "string" && /^\d{4}-\d{2}-\d{2}$/.test(asked);
+  const asOf = picked ? asked : opening.asOf;
   let report: Awaited<ReturnType<typeof earnedPremiumReport>> | null = null;
   let error: string | null = null;
   try {
@@ -62,11 +66,39 @@ export default async function Page({ searchParams }: PageProps<"/broker/earned-p
           </Button>
           {asOf !== today && (
             <Button asChild variant="ghost">
-              <Link href="/broker/earned-premium">Today</Link>
+              <Link href={`/broker/earned-premium?asOf=${today}`}>Today</Link>
             </Button>
           )}
         </form>
       </div>
+
+      {(opening.presets.length > 0 || !picked) && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+          {opening.presets.length > 0 && (
+            <span className="flex flex-wrap items-center gap-1.5">
+              <span className="text-ink-muted">Quarter starts:</span>
+              {opening.presets.map((date) => (
+                <Link
+                  key={date}
+                  href={`/broker/earned-premium?asOf=${date}`}
+                  aria-current={date === asOf ? "true" : undefined}
+                  className={cn(
+                    "rounded-sm border px-2 py-0.5 font-mono text-xs",
+                    date === asOf ? "border-brand bg-brand text-white" : "border-line-strong text-ink hover:border-brand hover:text-brand",
+                  )}
+                >
+                  {formatDate(date)}
+                </Link>
+              ))}
+            </span>
+          )}
+          {!picked && asOf !== today && (
+            <span className="text-ink-muted">
+              Today, {formatDate(today)}, is {today < asOf ? "before every term starts" : "after every term ended"}, so the report opens on {formatDate(asOf)}.
+            </span>
+          )}
+        </div>
+      )}
 
       {error && (
         <p role="alert" className="rounded-md border border-status-failed/30 bg-status-failed/5 px-4 py-3 text-sm text-status-failed">

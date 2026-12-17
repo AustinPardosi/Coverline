@@ -7,7 +7,7 @@ import { db } from "@/server/db/client";
 import { users } from "@/server/db/schema";
 import { truncateAll } from "@/server/db/truncate";
 import { addCoverage, cancelPolicy, correctEffectiveDate, getPolicyWorkspace, issuePolicy } from "@/server/services/policyService";
-import { commissionReport, earnedPremiumReport } from "@/server/services/reportService";
+import { bookSpan, commissionReport, earnedPremiumReport } from "@/server/services/reportService";
 import { fakeStripe } from "@/server/test/fakeStripe";
 
 let brokerId: string;
@@ -51,6 +51,12 @@ describe("earned premium report", () => {
 
   it("refuses a date that does not exist", async () => {
     await expect(earnedPremiumReport("2027-13-01")).rejects.toThrow(InvalidDateError);
+  });
+
+  it("knows the book's span, first term start to last term end, so the report can open inside it", async () => {
+    expect(await bookSpan()).toBeNull();
+    await issue("Acme Robotics Inc.", "owner@acme.test");
+    expect(await bookSpan()).toEqual({ start: "2027-01-01", end: "2028-01-01" });
   });
 });
 

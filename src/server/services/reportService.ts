@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, max, min, sql } from "drizzle-orm";
 import { COMMISSION_RATE, commissionCents } from "@/domain/commission";
 import { daysBetween } from "@/domain/dates";
 import { earnedPremium } from "@/domain/earned";
@@ -6,6 +6,12 @@ import type { IsoDate } from "@/domain/types";
 import { db } from "@/server/db/client";
 import { customers, ledgerEntries, policies, policyTransactions } from "@/server/db/schema";
 import { loadState, PREMIUM_TYPES } from "./policyService";
+
+/** The first term start and the last term end in the book, or null with no policies: where the earned premium report can open. */
+export async function bookSpan(): Promise<{ start: IsoDate; end: IsoDate } | null> {
+  const [span] = await db.select({ start: min(policies.termStartDate), end: max(policies.termEndDate) }).from(policies);
+  return span.start && span.end ? { start: span.start, end: span.end } : null;
+}
 
 /** Policy premium, earned and unearned for every policy as of a date, oldest policy first, with book totals. */
 // ponytail: one state load per policy; a summary query when the book outgrows a few hundred policies.

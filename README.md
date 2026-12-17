@@ -15,7 +15,7 @@
 [![Postgres](https://img.shields.io/badge/Postgres-Neon-4169e1?logo=postgresql&logoColor=white)](drizzle/)
 [![Stripe](https://img.shields.io/badge/Stripe-test_mode-635bff?logo=stripe&logoColor=white)](#integrations)
 [![Mailtrap](https://img.shields.io/badge/Mailtrap-Email_Sandbox-22d172)](#integrations)
-[![Tests](https://img.shields.io/badge/tests-294_passing-e8a33d?logo=vitest&logoColor=white)](#testing)
+[![Tests](https://img.shields.io/badge/tests-300_passing-e8a33d?logo=vitest&logoColor=white)](#testing)
 
 **[Live app](https://coverline-beta.vercel.app)** · **[Video](#try-it)** · **[Reviewer path](#reviewer-path-2-minutes)** · **[Decision log](docs/decision-log.md)** · **[Spec](docs/SPEC.md)**
 
@@ -153,7 +153,7 @@ Rule of thumb: every day earlier adds $5.00, and every day later takes $5.00 off
 - **Timeline** of every transaction: effective and recorded dates, who, the net, and the PDF it produced
 - **Integration log** of every Stripe and Mailtrap call, with **Replay**
 - **Stripe reconciliation:** every payment and refund checked against Stripe (status, amount, the ledger lines it should have posted); a missed webhook is repaired with one click, the webhook's own way
-- **Earned premium report:** policy premium, earned and unearned for the whole book as of any date, each figure with its formula
+- **Earned premium report:** policy premium, earned and unearned for the whole book as of any date, each figure with its formula. It opens inside the book's terms, with the quarter starts one click away
 - **Commission report:** 15% of the premium every transaction wrote. Returned premium takes its share back as a chargeback, and a reinstatement pays it again
 - **Documents** tab: PDFs, email status, **Check emails**, **Resend**
 - **Certificates of insurance:** proof of coverage for a customer or landlord, with additional insured on General Liability. Each has a public link that tells the holder whether the policy still matches it, or was changed, cancelled or expired
@@ -479,9 +479,9 @@ Rules that matter are enforced as low in the stack as possible, so a bug in one 
 ## Testing
 
 ```text
-src/domain/__tests__       101 tests   engine + money + earned premium + commission: every golden number, exact to the cent
+src/domain/__tests__       106 tests   engine + money + earned premium + commission: every golden number, exact to the cent
 src/lib/__tests__           16 tests   formatting (cents, signs, UTC dates, Stripe dashboard links)
-src/server/**/__tests__    177 tests   services on a real Postgres 18 (Docker); Stripe, Mailtrap and OpenRouter faked at the boundary
+src/server/**/__tests__    178 tests   services on a real Postgres 18 (Docker); Stripe, Mailtrap and OpenRouter faked at the boundary
 ```
 
 CI (GitHub Actions, `.github/workflows/ci.yml`) runs typecheck, lint and every test, services included on a Postgres 18 container, on each push to `main` and each pull request.
@@ -543,7 +543,7 @@ npm run dev                  # http://localhost:3000
 
 ```bash
 npm run test:db              # Postgres 18 in Docker on 127.0.0.1:54329, used only by the service tests
-npm test                     # 294 tests
+npm test                     # 300 tests
 npm run typecheck && npm run lint
 ```
 

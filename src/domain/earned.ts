@@ -41,3 +41,26 @@ export function earnedPremium(s: Pick<PolicyState, "policy" | "coverages" | "ent
   const earnedCents = sum(lines.map((l) => ({ amountCents: l.earnedCents })));
   return { asOf, premiumCents, earnedCents, unearnedCents: premiumCents - earnedCents, lines };
 }
+
+const QUARTER_STARTS = ["01", "04", "07", "10"];
+
+/**
+ * Where the earned premium report opens, and the dates offered beside its picker: the start of each quarter after the
+ * first term starts, up to the last term's end (at most 8). It opens on today while today is inside the book. Before
+ * every term it opens half-way through the first one (the first quarter start 6 months in or later), because today
+ * would show nothing earned; after every term, on the last term's end, when everything is earned.
+ */
+export function reportDates(today: IsoDate, book: { start: IsoDate; end: IsoDate } | null): { asOf: IsoDate; presets: IsoDate[] } {
+  if (!book) return { asOf: today, presets: [] };
+  const presets: IsoDate[] = [];
+  for (let year = Number(book.start.slice(0, 4)); year <= Number(book.end.slice(0, 4)); year++) {
+    for (const month of QUARTER_STARTS) {
+      const date = `${year}-${month}-01`;
+      if (date > book.start && date <= book.end) presets.push(date);
+    }
+  }
+  const [year, month] = [Number(book.start.slice(0, 4)), Number(book.start.slice(5, 7)) + 6];
+  const halfWay = `${month > 12 ? year + 1 : year}-${String(((month - 1) % 12) + 1).padStart(2, "0")}-01`;
+  const asOf = today < book.start ? (presets.find((date) => date >= halfWay) ?? book.end) : today > book.end ? book.end : today;
+  return { asOf, presets: presets.slice(0, 8) };
+}
