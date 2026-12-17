@@ -271,8 +271,22 @@ export async function addCoverage(policyId: string, input: AddCoverageInput & { 
 export type CorrectionInput = { coverageId: string; newEffectiveDate: IsoDate };
 
 /** Preview T3: the old charge reversed, the re-rated charge, the net; nothing written. */
+/**
+ * The coverage a correction names was already replaced by another correction: the broker's dialog was
+ * opened before it. That is a changed policy (preview again), not a wrong coverage.
+ */
+async function refuseReplaced(q: typeof db | Tx, policyId: string, coverageId: string) {
+  if (!UUID.test(coverageId)) return; // the engine refuses it as not live
+  const [c] = await q
+    .select({ replacedBy: coverages.supersededByTransactionId })
+    .from(coverages)
+    .where(and(eq(coverages.id, coverageId), eq(coverages.policyId, policyId)));
+  if (c?.replacedBy) throw new PolicyChangedError();
+}
+
 export async function previewCorrection(policyId: string, input: CorrectionInput) {
   const state = await loadState(db, policyId);
+  await refuseReplaced(db, policyId, input.coverageId);
   return preview(state, planCorrection(state, input));
 }
 
@@ -283,6 +297,7 @@ export async function previewCorrection(policyId: string, input: CorrectionInput
 export async function correctEffectiveDate(policyId: string, input: CorrectionInput & { reason: string; expectedNetCents: Cents }, actorUserId: string, deps: EmailDeps = {}) {
   const { transactionDisplayId, emailId } = await db.transaction(async (tx) => {
     const state = await lockAndLoad(tx, policyId);
+    await refuseReplaced(tx, policyId, input.coverageId); // read under the lock: a correction that just committed is seen
     const plan = planCorrection(state, input); // refuses anything but a live Cyber coverage of this policy
     if (plan.netCents !== input.expectedNetCents) throw new PolicyChangedError();
     const [corrected] = await tx.select({ id: coverages.createdByTransactionId }).from(coverages).where(eq(coverages.id, input.coverageId));

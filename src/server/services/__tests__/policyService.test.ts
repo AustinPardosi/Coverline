@@ -296,6 +296,17 @@ describe("correct the effective date (T3): the debrief scenario", () => {
     expect(ws.balanceCents).toBe(7000);
   });
 
+  it("a stale dialog (a second broker confirming the same correction) is asked to preview again, and nothing posts", async () => {
+    const stale = (await liveCyber()).id; // both brokers opened the dialog on the Mar 1 coverage
+    await correct("2027-02-22", 3500); // the first one confirms
+    const lines = (await workspace()).statement.length;
+
+    const second = { coverageId: stale, newEffectiveDate: "2027-02-22", reason: "Broker keyed the wrong date" };
+    await expect(correctEffectiveDate(policyId, { ...second, expectedNetCents: 3500 }, brokerId)).rejects.toThrow(new PolicyChangedError());
+    await expect(previewCorrection(policyId, second)).rejects.toThrow(new PolicyChangedError());
+    expect((await workspace()).statement).toHaveLength(lines);
+  });
+
   it("refuses the same date, a date outside the term, General Liability, a changed net and a cancelled policy, writing nothing", async () => {
     const gl = (await workspace()).coverages.find((c) => c.code === "GL")!;
     await expect(correct("2027-03-01", 0)).rejects.toThrow(new SameDateError("Cyber Liability already starts on Mar 1 2027."));
