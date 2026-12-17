@@ -52,6 +52,22 @@ export default async function Page({ params }: PageProps<"/account/policies/[id]
           </div>
           <p className="text-sm text-ink-muted">
             Policy <span className="font-mono text-ink">{policy.policyNumber}</span> · covers {formatDate(policy.termStart)} to {formatDate(policy.termEnd)}
+            {policy.renewalOf && (
+              <>
+                {" · "}renews{" "}
+                <Link href={`/account/policies/${policy.renewalOf.id}`} className="font-mono text-brand hover:underline">
+                  {policy.renewalOf.policyNumber}
+                </Link>
+              </>
+            )}
+            {policy.renewedAs && (
+              <>
+                {" · "}renewed as{" "}
+                <Link href={`/account/policies/${policy.renewedAs.id}`} className="font-mono text-brand hover:underline">
+                  {policy.renewedAs.policyNumber}
+                </Link>
+              </>
+            )}
           </p>
         </header>
       </div>

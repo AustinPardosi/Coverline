@@ -165,7 +165,7 @@ Emails and Stripe refunds are sent **after** the DB transaction commits, never i
 - `POST https://openrouter.ai/api/v1/chat/completions` from Server Actions only. Key: `OPENROUTER_API_KEY`, model: `OPENROUTER_MODEL`.
 - `response_format: { type: "json_schema", json_schema: { name, strict: true, schema } }`, `provider: { require_parameters: true }`, plugin `response-healing`, temperature 0, 10 s timeout.
 - Validate every reply with Zod. Any failure: UI says "AI unavailable, use the form". Everything must work with AI off.
-- Email to action: model returns `{ action, coverage, effectiveDate, reason, evidenceQuote, confidence }`. Check the quote is a substring of the note, the coverage exists, the date is in the term. Then open the normal dialog pre-filled. Never post directly.
+- Email to action: model returns `{ action, coverage, limit, effectiveDate, reason, evidenceQuote, confidence }` (`limit` only for a General Liability limit change). Check the quote is a substring of the note, the coverage exists, the date is in the term and the action is possible on this policy. Then open the normal dialog pre-filled. Never post directly.
 - Explain my bill: input is only the statement lines + `calc`. Every dollar amount in the answer must appear in the input, else show the template explanation.
 - Log every call in `ai_suggestions`.
  
@@ -195,7 +195,7 @@ Every DB transaction that writes ledger lines locks the policy row first, webhoo
 - TS: `camelCase` values, `PascalCase` types and components.
 - Display IDs come from Postgres sequences: `CVL-2027-000001`, `CVL-2027-000001-T3`, `L-000006`, `PAY-000001`, `RFD-000001`, `DOC-000001`, `CUS-000001`.
 - Server Actions return `{ ok: true, data } | { ok: false, error: { code, message } }`. Messages are plain English.
-- Named domain errors: `InvalidDateError`, `SameDateError`, `PolicyNotActiveError`, `PendingPaymentError`, `PolicyChangedError`, `InvalidCoverageError`.
+- Named domain errors: `InvalidDateError`, `SameDateError`, `PolicyNotActiveError`, `PendingPaymentError`, `PolicyChangedError`, `InvalidCoverageError`, `AlreadyRenewedError`.
 - Postgres `bigint` and `sum()` come back as strings unless mapped: Drizzle `bigint(..., { mode: 'number' })`, and cast aggregates `::bigint` before parsing.
 - Display-ID sequences never roll back: take the next number only after validation passes.
 - Recorded/posted times are always the real `now()`, the seed included. Order timelines and statements by `seq`, never by a date.

@@ -35,7 +35,7 @@ const SCHEMA = {
 const Reply = z.object({
   action: z.enum(ACTIONS),
   coverage: z.enum(["GL", "CYBER"]).nullable(),
-  limit: z.enum(LIMITS).nullable(),
+  limit: z.enum(LIMITS).nullable().default(null), // replies stored before limit changes have none
   effectiveDate: z.iso.date().nullable(),
   reason: z.string(),
   evidenceQuote: z.string(),
@@ -112,8 +112,18 @@ function refusal(r: Reply, note: string, ws: PolicyWorkspace): string | undefine
   const live = ws.coverages.filter((c) => !c.supersededBy);
   if (r.action === "correct_effective_date" && r.coverage !== "CYBER") return "only Cyber's effective date can be corrected";
   if (r.action === "remove_coverage" && r.coverage !== "CYBER") return "only Cyber can be removed; to end General Liability, cancel the policy";
-  if ((r.action === "correct_effective_date" || r.action === "remove_coverage") && !live.some((c) => c.code === "CYBER")) return "Cyber Liability is not on the policy";
-  if (r.action === "change_limit" && !r.limit) return "the note gives no new limits";
+  if (r.action === "correct_effective_date" || r.action === "remove_coverage") {
+    const cyberEnd = live.filter((c) => c.code === "CYBER").map((c) => c.endDate).sort().at(-1);
+    if (!cyberEnd) return "Cyber Liability is not on the policy";
+    if (r.effectiveDate >= cyberEnd) return `Cyber Liability already ends on ${formatDate(cyberEnd)}`;
+  }
+  if (r.action === "change_limit") {
+    if (r.coverage !== "GL") return "only General Liability's limits can change";
+    if (!r.limit) return "the note gives no new limits";
+    const date = r.effectiveDate;
+    const inForce = live.find((c) => c.code === "GL" && c.effectiveDate <= date && date < c.endDate);
+    if (inForce?.limitLabel === GL_LIMITS[r.limit].limitLabel) return `General Liability already has ${inForce.limitLabel} on ${formatDate(date)}`;
+  }
   if (r.action === "add_coverage") {
     if (!r.coverage) return "the note names no coverage";
     if (live.some((c) => c.code === r.coverage)) return `${RATING_V1[r.coverage].name} is already on the policy`;

@@ -15,7 +15,7 @@
 [![Postgres](https://img.shields.io/badge/Postgres-Neon-4169e1?logo=postgresql&logoColor=white)](drizzle/)
 [![Stripe](https://img.shields.io/badge/Stripe-test_mode-635bff?logo=stripe&logoColor=white)](#integrations)
 [![Mailtrap](https://img.shields.io/badge/Mailtrap-Email_Sandbox-22d172)](#integrations)
-[![Tests](https://img.shields.io/badge/tests-267_passing-e8a33d?logo=vitest&logoColor=white)](#testing)
+[![Tests](https://img.shields.io/badge/tests-270_passing-e8a33d?logo=vitest&logoColor=white)](#testing)
 
 **[Live app](https://coverline-beta.vercel.app)** · **[Video](#try-it)** · **[Reviewer path](#reviewer-path-2-minutes)** · **[Decision log](docs/decision-log.md)** · **[Spec](docs/SPEC.md)**
 
@@ -474,7 +474,7 @@ Rules that matter are enforced as low in the stack as possible, so a bug in one 
 ```text
 src/domain/__tests__        88 tests   engine + money + earned premium: every golden number, exact to the cent
 src/lib/__tests__           16 tests   formatting (cents, signs, UTC dates, Stripe dashboard links)
-src/server/**/__tests__    163 tests   services on a real Postgres 18 (Docker); Stripe, Mailtrap and OpenRouter faked at the boundary
+src/server/**/__tests__    166 tests   services on a real Postgres 18 (Docker); Stripe, Mailtrap and OpenRouter faked at the boundary
 ```
 
 CI (GitHub Actions, `.github/workflows/ci.yml`) runs typecheck, lint and every test, services included on a Postgres 18 container, on each push to `main` and each pull request.
@@ -536,7 +536,7 @@ npm run dev                  # http://localhost:3000
 
 ```bash
 npm run test:db              # Postgres 18 in Docker on 127.0.0.1:54329, used only by the service tests
-npm test                     # 267 tests
+npm test                     # 270 tests
 npm run typecheck && npm run lint
 ```
 
@@ -566,7 +566,7 @@ npm run typecheck && npm run lint
 | 12-month terms only; the end date is derived, never entered | `annual × covered days ÷ term days` only holds for a 12-month term | Short and long terms rated as `annual × days ÷ 365`, with the term length stored on the policy |
 | Only the Cyber add-on's effective date can be corrected | General Liability always starts on the term start, so moving it means a different term | Correcting the term itself: cancel flat and reissue, linked as one change |
 | No changes after cancellation, and no cancelling while a payment is pending | Each would need a rule for money that is already moving | Reinstatement as its own transaction, and a cancellation that waits for, or cancels, the pending payment |
-| One policy per customer email | The policyholder login is the customer's email | Issuing to an existing customer, which also makes the customer-level account above useful |
+| New business always makes a new customer; only a renewal gives a customer a second policy | The policyholder login is the customer's email | Issuing new business to an existing customer, which also makes the customer-level account above useful |
 
 **Out of scope:** claims, commissions, underwriting, and ACH returns or disputes after a payment succeeded.
 

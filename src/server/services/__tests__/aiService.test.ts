@@ -8,7 +8,7 @@ import { truncateAll } from "@/server/db/truncate";
 import type { AiClient, JsonRequest } from "@/server/integrations/openrouter";
 import { explainBill, getOpenSuggestion, recordConfirmation, suggestFromNote } from "@/server/services/aiService";
 import { listIntegrationEvents } from "@/server/services/eventService";
-import { correctEffectiveDate, getPolicyWorkspace, previewCorrection, previewLimitChange, previewRemoveCoverage } from "@/server/services/policyService";
+import { correctEffectiveDate, getPolicyWorkspace, previewCorrection, previewLimitChange, previewRemoveCoverage, removeCoverage } from "@/server/services/policyService";
 import { createScenarioPolicy } from "@/server/services/scenarioService";
 import { seedDemoPeople } from "@/server/test/demoPeople";
 import { fakeStripe } from "@/server/test/fakeStripe";
@@ -107,9 +107,23 @@ describe("suggestFromNote", () => {
     ["adding a coverage that is already live", { action: "add_coverage" }, "Couldn't tell what to do: Cyber Liability is already on the policy."],
     ["removing General Liability", { action: "remove_coverage", coverage: "GL" }, "Couldn't tell what to do: only Cyber can be removed; to end General Liability, cancel the policy."],
     ["a limit change that names no limits", { action: "change_limit", coverage: "GL", limit: null }, "Couldn't tell what to do: the note gives no new limits."],
+    ["a limit change for Cyber", { action: "change_limit", coverage: "CYBER", limit: "2M/4M" }, "Couldn't tell what to do: only General Liability's limits can change."],
+    ["the limits General Liability already has", { action: "change_limit", coverage: "GL", limit: "1M/2M" }, "Couldn't tell what to do: General Liability already has $1M per occurrence, $2M aggregate on Feb 22, 2027."],
   ])("refuses %s, shows why and logs it as rejected", async (_, change, message) => {
     expect(await suggestFromNote(policyId, NOTE, brokerId, { ai: fakeAi({ ...GOOD, ...change }) })).toEqual({ status: "unclear", message });
     expect(await logged()).toMatchObject([{ status: "rejected", output: { ...GOOD, ...change } }]);
+  });
+
+  it("refuses to remove or correct Cyber on or after the day it already ends", async () => {
+    await removeCoverage(policyId, { code: "CYBER", effectiveDate: "2027-07-01", reason: "Customer dropped Cyber", expectedNetCents: -92000 }, brokerId, { email: false });
+    const note = "Please drop the Cyber cover from August 1.";
+    const remove = { ...GOOD, action: "remove_coverage", effectiveDate: "2027-08-01", evidenceQuote: "drop the Cyber cover from August 1" };
+
+    expect(await suggestFromNote(policyId, note, brokerId, { ai: fakeAi(remove) })).toEqual({ status: "unclear", message: "Couldn't tell what to do: Cyber Liability already ends on Jul 1, 2027." });
+    expect(await suggestFromNote(policyId, note, brokerId, { ai: fakeAi({ ...remove, action: "correct_effective_date" }) })).toEqual({
+      status: "unclear",
+      message: "Couldn't tell what to do: Cyber Liability already ends on Jul 1, 2027.",
+    });
   });
 
   it.each([
