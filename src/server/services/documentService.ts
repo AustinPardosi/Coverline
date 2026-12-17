@@ -8,14 +8,15 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 /**
  * Store a transaction's rendered PDF and queue its email, inside that transaction. The email is sent after
- * commit (`sendEmail`); downloads and resends use these stored bytes.
+ * commit (`sendQueuedEmail`); downloads and resends use these stored bytes. No email: the document only.
  */
 export async function storeDocument(
   tx: Tx,
   doc: { policyId: string; transactionId: string; kind: (typeof documents.$inferInsert)["kind"]; fileName: string; pdf: Buffer },
-  email: { toEmail: string; subject: string },
+  email: { toEmail: string; subject: string } | null,
 ) {
   const [row] = await tx.insert(documents).values(doc).returning({ id: documents.id });
+  if (!email) return { documentId: row.id, emailId: null };
   const [queued] = await tx.insert(emailMessages).values({ policyId: doc.policyId, documentId: row.id, ...email }).returning({ id: emailMessages.id });
   return { documentId: row.id, emailId: queued.id };
 }

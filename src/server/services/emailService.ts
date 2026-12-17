@@ -3,7 +3,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { EmailNotFailedError, MailtrapUnavailableError, NotFoundError } from "@/domain/errors";
 import { db } from "@/server/db/client";
 import { customers, documents, emailMessages, policies } from "@/server/db/schema";
-import { fromAddress, type Mailer, type OutgoingMail } from "@/server/integrations/mailtrap";
+import { fromAddress, getMailer, type Mailer, type OutgoingMail } from "@/server/integrations/mailtrap";
 import { logOutbound } from "./eventService";
 
 const ATTACHED: Record<(typeof documents.$inferSelect)["kind"], string> = {
@@ -13,6 +13,14 @@ const ATTACHED: Record<(typeof documents.$inferSelect)["kind"], string> = {
 };
 
 const escapeHtml = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+/** How a policy action emails its document. `email: false` stores the document and sends nothing (seed, scenario policy). */
+export type EmailDeps = { mailer?: Mailer | null; email?: false };
+
+/** After commit: send the email the transaction queued, if it queued one. The mailer defaults to the configured sandbox. */
+export async function sendQueuedEmail(emailId: string | null, deps: EmailDeps) {
+  if (emailId) await sendEmail(emailId, { mailer: deps.mailer === undefined ? getMailer() : deps.mailer });
+}
 
 /**
  * Send a queued email through the Mailtrap sandbox, after the transaction that queued it has committed.

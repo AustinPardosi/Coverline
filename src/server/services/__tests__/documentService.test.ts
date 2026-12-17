@@ -7,10 +7,12 @@ import { users } from "@/server/db/schema";
 import { truncateAll } from "@/server/db/truncate";
 import { getDocumentForViewer } from "@/server/services/documentService";
 import { checkEmails, resendEmail } from "@/server/services/emailService";
-import { listIntegrationEvents } from "@/server/services/eventService";
-import { getPolicyWorkspace, issuePolicy } from "@/server/services/policyService";
+import { handleStripeEvent, listIntegrationEvents } from "@/server/services/eventService";
+import { startCardPayment } from "@/server/services/paymentService";
+import { addCoverage, cancelPolicy, correctEffectiveDate, getPolicyWorkspace, issuePolicy } from "@/server/services/policyService";
 import { fakeMailer } from "@/server/test/fakeMailer";
-import { fakeStripe } from "@/server/test/fakeStripe";
+import { fakeStripe, stripeEvent } from "@/server/test/fakeStripe";
+import { pdfText } from "@/server/test/pdfText";
 
 const SUBJECT = "Your policy CVL-2027-000001 is active [CVL-2027-000001-T1]";
 const newco = { customer: { legalName: "Newco Robotics Inc.", email: "founder@newco.test", city: "Oakland", state: "CA" }, termStartDate: "2027-01-01", includeCyber: true, expectedNetCents: 547500 };
@@ -145,5 +147,90 @@ describe("download", () => {
     expect((await getDocumentForViewer(documentId, { role: "policyholder", customerId: ws.customer.id }))!.displayId).toBe("DOC-000001");
     expect(await getDocumentForViewer(documentId, { role: "policyholder", customerId: otherCustomerId })).toBeNull();
     expect(await getDocumentForViewer("not-a-uuid", broker)).toBeNull();
+  });
+});
+
+describe("endorsements and the cancellation notice (T2 to T4)", () => {
+  /** GL from Jan 1 2027 (T1), then Cyber added from Mar 1 (T2, +153000). */
+  async function glThenCyber(mailer: ReturnType<typeof fakeMailer>) {
+    const stripe = fakeStripe();
+    const { policyId } = await issuePolicy({ ...newco, includeCyber: false, expectedNetCents: 365000 }, brokerId, { stripe, mailer });
+    await addCoverage(policyId, { code: "CYBER", effectiveDate: "2027-03-01", reason: "Customer asked for Cyber", expectedNetCents: 153000 }, brokerId, { mailer });
+    return { policyId, stripe };
+  }
+  const textOf = async (documentId: string) => pdfText((await getDocumentForViewer(documentId, broker))!.pdf);
+
+  it("adding coverage (T2) emails an endorsement with the new coverage and its charge", async () => {
+    const mailer = fakeMailer();
+    const { policyId } = await glThenCyber(mailer);
+    const ws = (await getPolicyWorkspace(policyId))!;
+
+    expect(ws.documents.map((d) => [d.displayId, d.kind, d.fileName, d.transactionDisplayId, d.email?.subject, d.email?.status])).toEqual([
+      ["DOC-000001", "declarations", "CVL-2027-000001-declarations.pdf", "CVL-2027-000001-T1", SUBJECT, "sent"],
+      ["DOC-000002", "endorsement", "CVL-2027-000001-T2-endorsement.pdf", "CVL-2027-000001-T2", "Your policy was updated [CVL-2027-000001-T2]", "sent"],
+    ]);
+    expect(mailer.sent.map((m) => m.attachments[0].filename)).toEqual(["CVL-2027-000001-declarations.pdf", "CVL-2027-000001-T2-endorsement.pdf"]);
+    const text = await textOf(ws.documents[1].id);
+    expect(text).toContain("Cyber Liability added from Mar 1, 2027 to Jan 1, 2028");
+    expect(text).toContain("Cyber Liability premium, Mar 1 2027 to Jan 1 2028 (306 days)");
+    expect(text).toContain("+$1,530.00");
+  });
+
+  it("correcting the date (T3) emails an endorsement that shows the old and the new effective date", async () => {
+    const mailer = fakeMailer();
+    const { policyId } = await glThenCyber(mailer);
+    const cyber = (await getPolicyWorkspace(policyId))!.coverages.find((c) => c.code === "CYBER" && !c.supersededBy)!;
+    await correctEffectiveDate(policyId, { coverageId: cyber.id, newEffectiveDate: "2027-02-22", reason: "Signed application says Feb 22", expectedNetCents: 3500 }, brokerId, { mailer });
+    const doc = (await getPolicyWorkspace(policyId))!.documents[2];
+
+    expect([doc.displayId, doc.kind, doc.transactionDisplayId, doc.email?.subject, doc.email?.status]).toEqual([
+      "DOC-000003",
+      "endorsement",
+      "CVL-2027-000001-T3",
+      "A correction to your policy [CVL-2027-000001-T3]",
+      "sent",
+    ]);
+    const text = await textOf(doc.id);
+    expect(text).toContain("Cyber Liability's effective date is corrected from Mar 1, 2027 to Feb 22, 2027");
+    expect(text).toContain("-$1,530.00"); // the reversal, with an ASCII minus: the built-in font has no "−"
+    expect(text).toContain("+$1,565.00");
+    expect(text).toContain("+$35.00");
+  });
+
+  it("cancelling (T4) emails a cancellation notice with the return premiums and the refund", async () => {
+    const mailer = fakeMailer();
+    const { policyId, stripe } = await glThenCyber(mailer);
+    const customerId = (await getPolicyWorkspace(policyId))!.customer.id;
+    const { paymentId } = await startCardPayment({ policyId, customerId }, { stripe, appUrl: "https://coverline.test" });
+    const intent = stripe.pay([...stripe.sessions.keys()].at(-1)!);
+    await handleStripeEvent(stripeEvent(`evt_${paymentId}`, "payment_intent.succeeded", intent.id), { stripe });
+
+    await cancelPolicy(policyId, { cancelDate: "2027-07-01", reason: "Customer closed the business", expectedNetCents: -276000, expectedRefundCents: 276000 }, brokerId, { stripe, mailer });
+    const doc = (await getPolicyWorkspace(policyId))!.documents[2];
+
+    expect([doc.kind, doc.fileName, doc.email?.subject, doc.email?.status]).toEqual([
+      "cancellation_notice",
+      "CVL-2027-000001-T3-cancellation-notice.pdf",
+      "Your policy was cancelled [CVL-2027-000001-T3]",
+      "sent",
+    ]);
+    const text = await textOf(doc.id);
+    expect(text).toContain("Your policy is cancelled, effective Jul 1, 2027.");
+    expect(text).toContain("General Liability return premium, Jul 1 2027 to Jan 1 2028 (184 unused days)");
+    expect(text).toContain("-$1,840.00");
+    expect(text).toContain("-$920.00");
+    expect(text).toContain("Refund of $2,760.00 to payment PAY-000001");
+  });
+
+  it("with email off (the seed and the scenario policy) the document is stored and nothing is queued or sent", async () => {
+    const mailer = fakeMailer();
+    const { policyId } = await issuePolicy({ ...newco, includeCyber: false, expectedNetCents: 365000 }, brokerId, { stripe: fakeStripe(), mailer, email: false });
+    await addCoverage(policyId, { code: "CYBER", effectiveDate: "2027-03-01", reason: "Scenario", expectedNetCents: 153000 }, brokerId, { mailer, email: false });
+
+    expect((await getPolicyWorkspace(policyId))!.documents.map((d) => [d.displayId, d.kind, d.email])).toEqual([
+      ["DOC-000001", "declarations", null],
+      ["DOC-000002", "endorsement", null],
+    ]);
+    expect(mailer.sent).toHaveLength(0);
   });
 });
