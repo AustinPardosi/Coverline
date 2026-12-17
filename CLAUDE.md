@@ -214,6 +214,7 @@ Every DB transaction that writes ledger lines locks the policy row first, webhoo
 - Follow the phase order in `docs/PROMPTS.md`. Do not start a phase until the previous one passes `typecheck` and `test`.
 - Domain first: write the golden-number tests together with the code.
 - Small, focused commits. Message style: `feat(engine): planCorrection with reversal lines`.
+- I make every commit: propose a conventional message and the file list; never run `git commit` or `git push` yourself.
 - If you make a product or money decision the spec does not cover, add a dated entry to `docs/decision-log.md` and tell me in your summary.
 - Do not invent API fields for Stripe, Mailtrap or OpenRouter. If unsure, say so and check the docs.
 - Never commit secrets. Use `.env.local`; update `.env.example` when you add a variable.
@@ -241,4 +242,18 @@ Every DB transaction that writes ledger lines locks the policy row first, webhoo
 - [ ] Public repo with README (Track 1 at the top) and `docs/decision-log.md`
 - [ ] Video up to 5 minutes showing the transaction
 - [ ] Sandbox evidence in `docs/evidence/` (Stripe, Mailtrap, integration log export)
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs live in GitHub Issues on AustinPardosi/Coverline, used through `gh`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` at the root; decisions in `docs/decision-log.md` (no `docs/adr/`). See `docs/agents/domain.md`.
  
