@@ -8,12 +8,12 @@ import { idempotencyKey, stripeRefused, type StripeGateway, type StripeRefund } 
 import { logOutbound } from "./eventService";
 import type { ApplyOutcome } from "./paymentService";
 import { lockAndLoad } from "./policyService";
+import { isUuid } from "@/lib/utils";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Refund = typeof refunds.$inferSelect;
 type RefundStatus = Refund["status"];
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * Broker: "Refund credit". Under the policy lock, the refundable credit (credit - refunds still pending)
@@ -67,7 +67,7 @@ export async function sendRefunds(rows: Refund[], deps: { stripe: StripeGateway 
 
 /** Broker: "Retry refund", only for a refund whose Stripe call never got an answer: the same request with the same key. */
 export async function retryRefund(refundId: string, deps: { stripe: StripeGateway }) {
-  const [refund] = UUID.test(refundId) ? await db.select().from(refunds).where(eq(refunds.id, refundId)) : [];
+  const [refund] = isUuid(refundId) ? await db.select().from(refunds).where(eq(refunds.id, refundId)) : [];
   if (!refund || refund.status !== "pending" || refund.stripeRefundId) throw new NotFoundError("Refund to retry");
   const { status } = await sendRefund(refund, deps);
   return { policyId: refund.policyId, status };
@@ -110,7 +110,7 @@ async function sendRefund(refund: Refund, deps: { stripe: StripeGateway }) {
 async function findRefund(tx: Tx, stripeRefundId: string, refundId: string | undefined) {
   const [found] = await tx.select().from(refunds).where(eq(refunds.stripeRefundId, stripeRefundId));
   if (found) return found;
-  if (!refundId || !UUID.test(refundId)) return null;
+  if (!refundId || !isUuid(refundId)) return null;
   const [byMetadata] = await tx.select().from(refunds).where(eq(refunds.id, refundId));
   return byMetadata ?? null;
 }

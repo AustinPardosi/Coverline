@@ -7,13 +7,13 @@ import { ledgerEntries, payments, policies } from "@/server/db/schema";
 import { idempotencyKey, stripeRefused, type StripeCheckoutSession, type StripeGateway, type StripePaymentIntent } from "@/server/integrations/stripe";
 import { ensureStripeCustomer } from "./customerService";
 import { logOutbound } from "./eventService";
+import { isUuid } from "@/lib/utils";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Payment = typeof payments.$inferSelect;
 type PaymentStatus = Payment["status"];
 export type ApplyOutcome = "processed" | "already_applied" | "ignored_stale";
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** What the policyholder can pay now: amount due minus payments still pending. */
 async function payableNow(policyId: string) {
@@ -26,7 +26,7 @@ async function payableNow(policyId: string) {
 
 /** The customer's own policy, its Stripe Customer, and a new open payment row for the whole payable amount. */
 async function openPayment(input: { policyId: string; customerId: string }, method: Payment["method"], stripe: StripeGateway) {
-  const [policy] = UUID.test(input.policyId)
+  const [policy] = isUuid(input.policyId)
     ? await db.select().from(policies).where(and(eq(policies.id, input.policyId), eq(policies.customerId, input.customerId)))
     : [];
   if (!policy) throw new NotFoundError();
@@ -151,7 +151,7 @@ async function confirmOnServer(payment: Payment, params: Stripe.PaymentIntentCre
  * the PaymentIntent Stripe returns (canceled). The policy can then be paid again or cancelled.
  */
 export async function cancelPendingPayment(paymentId: string, deps: { stripe: StripeGateway }) {
-  const [payment] = UUID.test(paymentId) ? await db.select().from(payments).where(eq(payments.id, paymentId)) : [];
+  const [payment] = isUuid(paymentId) ? await db.select().from(payments).where(eq(payments.id, paymentId)) : [];
   if (!payment || payment.status !== "pending" || !payment.stripePaymentIntentId) throw new NotFoundError("Pending payment");
 
   const key = idempotencyKey(payment, "cancel");
@@ -177,7 +177,7 @@ async function findPayment(tx: Tx, by: { intentId?: string; sessionId?: string; 
   const stripeId = by.intentId ? eq(payments.stripePaymentIntentId, by.intentId) : eq(payments.stripeCheckoutSessionId, by.sessionId!);
   const [found] = await tx.select().from(payments).where(stripeId);
   if (found) return found;
-  if (!by.paymentId || !UUID.test(by.paymentId)) return null;
+  if (!by.paymentId || !isUuid(by.paymentId)) return null;
   const [byMetadata] = await tx.select().from(payments).where(eq(payments.id, by.paymentId));
   return byMetadata ?? null;
 }
@@ -309,7 +309,7 @@ export async function getReturnedPayment(paymentId: string, customerId: string, 
 
 /** The policyholder's view of one of their payments, or null when it is not theirs. */
 export async function getPaymentForCustomer(paymentId: string, customerId: string) {
-  if (!UUID.test(paymentId)) return null;
+  if (!isUuid(paymentId)) return null;
   const [row] = await db
     .select({ payment: payments, policyNumber: policies.policyNumber })
     .from(payments)

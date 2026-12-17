@@ -1,5 +1,4 @@
 import { desc, eq, sql } from "drizzle-orm";
-import { z } from "zod";
 import { NotFoundError, PolicyNotActiveError } from "@/domain/errors";
 import type { IsoDate } from "@/domain/types";
 import { renderCertificate } from "@/pdf/Certificate";
@@ -7,11 +6,11 @@ import type { Role } from "@/server/auth/session";
 import { db } from "@/server/db/client";
 import { certificates, policies, users, type CertificateCoverage } from "@/server/db/schema";
 import { getPolicyWorkspace, type PolicyWorkspace } from "./policyService";
+import { isUuid } from "@/lib/utils";
 
 export type CertificateInput = { holderName: string; holderAddress: string | null; description: string | null; additionalInsured: boolean };
 type Viewer = { role: Role; customerId: string | null };
 
-const isUuid = (id: string) => z.uuid().safeParse(id).success;
 const canSee = (customerId: string, viewer: Viewer) => viewer.role === "broker" || viewer.customerId === customerId;
 
 /** The coverage a certificate shows: every coverage row in force at some point, as it stands now (a replaced row is not). */
