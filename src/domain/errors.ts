@@ -16,6 +16,10 @@ export class PendingPaymentError extends DomainError {
 export class InvalidCoverageError extends DomainError {
   name = "InvalidCoverageError";
 }
+/** A policy is renewed once. */
+export class AlreadyRenewedError extends DomainError {
+  name = "AlreadyRenewedError";
+}
 /** The re-plan inside the transaction differs from what the broker previewed. */
 export class PolicyChangedError extends DomainError {
   name = "PolicyChangedError";

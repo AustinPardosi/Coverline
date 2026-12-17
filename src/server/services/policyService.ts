@@ -1,7 +1,7 @@
 import { hash } from "bcryptjs";
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
-import { buildStatement, payableNowCents, planAddCoverage, planCancellation, planCorrection, planIssue, planLimitChange, planRefundAllocation, planRemoveCoverage, refundableCreditCents } from "@/domain/engine";
-import { EmailTakenError, NotFoundError, PolicyChangedError } from "@/domain/errors";
+import { buildStatement, payableNowCents, planAddCoverage, planCancellation, planCorrection, planIssue, planLimitChange, planRefundAllocation, planRemoveCoverage, planRenewal, refundableCreditCents } from "@/domain/engine";
+import { AlreadyRenewedError, EmailTakenError, NotFoundError, PolicyChangedError } from "@/domain/errors";
 import { GL_LIMITS, type GlLimit, RATING_V1 } from "@/domain/rating";
 import type { Calc, Cents, CoverageCode, IsoDate, Plan, PolicyState } from "@/domain/types";
 import { DEMO_PASSWORD } from "@/lib/demo";
@@ -113,9 +113,10 @@ async function writeT1(
   tx: Tx,
   customer: typeof customers.$inferSelect,
   plan: ReturnType<typeof planIssue>,
-  input: T1Input & Record<string, unknown>, // kept on T1 as what the broker submitted
+  input: { termStartDate: IsoDate } & Record<string, unknown>, // kept on T1 as what the broker submitted
   actorUserId: string,
   deps: EmailDeps,
+  renewal?: { of: { id: string; policyNumber: string }; reason: string },
 ) {
   const [policy] = await tx
     .insert(policies)
@@ -125,16 +126,27 @@ async function writeT1(
       termStartDate: input.termStartDate,
       termEndDate: plan.termEnd,
       termDays: plan.termDays,
+      renewalOfPolicyId: renewal?.of.id,
     })
     .returning({ id: policies.id, policyNumber: policies.policyNumber });
   const [t1] = await tx
     .insert(policyTransactions)
-    .values({ displayId: `${policy.policyNumber}-T1`, policyId: policy.id, seq: 1, type: "new_business", effectiveDate: input.termStartDate, actorUserId, input })
+    .values({
+      displayId: `${policy.policyNumber}-T1`,
+      policyId: policy.id,
+      seq: 1,
+      type: renewal ? "renewal" : "new_business",
+      effectiveDate: input.termStartDate,
+      reason: renewal?.reason,
+      actorUserId,
+      input,
+    })
     .returning({ id: policyTransactions.id, displayId: policyTransactions.displayId, recordedAt: policyTransactions.recordedAt });
   await postPlan(tx, policy.id, t1.id, plan);
 
   const pdf = await renderDeclarations({
     head: { policyNumber: policy.policyNumber, transactionDisplayId: t1.displayId, recordedAt: t1.recordedAt, insured: customer },
+    renewalOf: renewal?.of.policyNumber,
     termStart: input.termStartDate,
     termEnd: plan.termEnd,
     termDays: plan.termDays,
@@ -147,9 +159,11 @@ async function writeT1(
   const { emailId } = await storeDocument(
     tx,
     { policyId: policy.id, transactionId: t1.id, kind: "declarations", fileName: `${policy.policyNumber}-declarations.pdf`, pdf },
-    deps.email === false ? null : { toEmail: customer.email, subject: `Your policy ${policy.policyNumber} is active [${t1.displayId}]` },
+    deps.email === false
+      ? null
+      : { toEmail: customer.email, subject: renewal ? `Your policy was renewed as ${policy.policyNumber} [${t1.displayId}]` : `Your policy ${policy.policyNumber} is active [${t1.displayId}]` },
   );
-  return { policyId: policy.id, emailId };
+  return { policyId: policy.id, policyNumber: policy.policyNumber, emailId };
 }
 
 
@@ -174,6 +188,7 @@ export async function loadState(q: typeof db | Tx, policyId: string) {
   const { legalName, email, addressLine1, city, state, postalCode } = customer;
   return {
     policyNumber: policy.policyNumber,
+    customerId: policy.customerId,
     customer: { legalName, email, addressLine1, city, state, postalCode }, // the insured, for documents and their emails
     policy: { id: policy.id, status: policy.status, termStart: policy.termStartDate, termEnd: policy.termEndDate, termDays: policy.termDays },
     coverages: coverageRows.map(({ id, code, limitLabel, annualPremiumCents, ratingVersion, effectiveDate, endDate }) => ({
@@ -379,6 +394,38 @@ export async function removeCoverage(policyId: string, input: RemoveCoverageInpu
   });
 }
 
+/** A policy is renewed once: the unique link refuses a second one too, this says which policy it became. */
+async function refuseRenewed(q: typeof db | Tx, policyId: string, policyNumber: string) {
+  const [renewed] = await q.select({ policyNumber: policies.policyNumber }).from(policies).where(eq(policies.renewalOfPolicyId, policyId));
+  if (renewed) throw new AlreadyRenewedError(`${policyNumber} was already renewed as ${renewed.policyNumber}.`);
+}
+
+/** Preview: the renewal's charges for the whole next term. It is a new policy, so its balance starts at zero. Nothing written. */
+export async function previewRenewal(policyId: string): Promise<MoneyPreview> {
+  const state = await loadState(db, policyId);
+  const plan = planRenewal(state);
+  await refuseRenewed(db, policyId, state.policyNumber);
+  return { lines: plan.entries, netCents: plan.netCents, balanceCents: 0, newBalanceCents: plan.netCents };
+}
+
+/**
+ * Renewal: the next term as a new policy for the same customer, linked to this one, under this policy's lock. Refuses a
+ * net that differs from the preview before any policy number is taken. Its declarations are emailed after commit.
+ */
+export async function renewPolicy(policyId: string, input: { reason: string; expectedNetCents: Cents }, actorUserId: string, deps: EmailDeps = {}) {
+  const renewed = await db.transaction(async (tx) => {
+    const state = await lockAndLoad(tx, policyId);
+    const plan = planRenewal(state);
+    await refuseRenewed(tx, policyId, state.policyNumber);
+    if (plan.netCents !== input.expectedNetCents) throw new PolicyChangedError();
+    const [customer] = await tx.select().from(customers).where(eq(customers.id, state.customerId));
+    const of = { id: policyId, policyNumber: state.policyNumber };
+    return writeT1(tx, customer, plan, { termStartDate: plan.termStart, ...input }, actorUserId, deps, { of, reason: input.reason });
+  });
+  await sendQueuedEmail(renewed.emailId, deps);
+  return { policyId: renewed.policyId, policyNumber: renewed.policyNumber };
+}
+
 const COVERAGE_ORDER = { GL: 0, CYBER: 1 } as const;
 /** The lines a transaction posts itself, inside its own DB transaction (a cancellation's refund lines come later, from Stripe). */
 export const PREMIUM_TYPES = new Set(["premium_charge", "premium_reversal", "return_premium"]);
@@ -451,7 +498,7 @@ export async function getPolicyWorkspace(policyId: string) {
     .where(eq(policies.id, policyId));
   if (!row) return null;
 
-  const [transactions, coverageRows, lines, paymentRows, refundRows, documentRows, aiLinked] = await Promise.all([
+  const [transactions, coverageRows, lines, paymentRows, refundRows, documentRows, aiLinked, [renewalOf], [renewedAs]] = await Promise.all([
     db
       .select({ transaction: policyTransactions, actorName: users.name })
       .from(policyTransactions)
@@ -474,6 +521,11 @@ export async function getPolicyWorkspace(policyId: string) {
       .where(eq(documents.policyId, policyId))
       .orderBy(asc(documents.createdAt), asc(documents.displayId)),
     db.select({ transactionId: aiSuggestions.transactionId }).from(aiSuggestions).where(eq(aiSuggestions.policyId, policyId)),
+    // the policy this one renews, and the one that renews it
+    row.policy.renewalOfPolicyId
+      ? db.select({ id: policies.id, policyNumber: policies.policyNumber }).from(policies).where(eq(policies.id, row.policy.renewalOfPolicyId))
+      : Promise.resolve([]),
+    db.select({ id: policies.id, policyNumber: policies.policyNumber }).from(policies).where(eq(policies.renewalOfPolicyId, policyId)),
   ]);
   const aiConfirmed = new Set(aiLinked.map((s) => s.transactionId).filter(Boolean));
   const txn = new Map(transactions.map(({ transaction }) => [transaction.id, transaction]));
@@ -488,6 +540,8 @@ export async function getPolicyWorkspace(policyId: string) {
       termEnd: policy.termEndDate,
       termDays: policy.termDays,
       cancelEffectiveDate: policy.cancelEffectiveDate,
+      renewalOf: renewalOf ?? null,
+      renewedAs: renewedAs ?? null,
     },
     customer: {
       id: customer.id,

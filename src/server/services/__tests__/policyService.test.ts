@@ -1,7 +1,7 @@
 // Service seam: real Postgres (the Neon test branch), fake Stripe. Expected numbers from SPEC.
 import { hash } from "bcryptjs";
 import { beforeEach, describe, expect, it } from "vitest";
-import { EmailTakenError, InvalidCoverageError, InvalidDateError, NotFoundError, PendingPaymentError, PolicyChangedError, PolicyNotActiveError, SameDateError } from "@/domain/errors";
+import { AlreadyRenewedError, EmailTakenError, InvalidCoverageError, InvalidDateError, NotFoundError, PendingPaymentError, PolicyChangedError, PolicyNotActiveError, SameDateError } from "@/domain/errors";
 import { DEMO_PASSWORD } from "@/lib/demo";
 import { db } from "@/server/db/client";
 import { eq } from "drizzle-orm";
@@ -9,7 +9,7 @@ import { ledgerEntries, policies, users } from "@/server/db/schema";
 import { truncateAll } from "@/server/db/truncate";
 import { handleStripeEvent, listIntegrationEvents } from "@/server/services/eventService";
 import { applyPaymentIntent, startBankPayment, startCardPayment } from "@/server/services/paymentService";
-import { addCoverage, cancelPolicy, changeLimit, correctEffectiveDate, getPolicyWorkspace, issuePolicy, listPolicies, previewAddCoverage, previewCancellation, previewCorrection, previewLimitChange, previewRemoveCoverage, removeCoverage } from "@/server/services/policyService";
+import { addCoverage, cancelPolicy, changeLimit, correctEffectiveDate, getPolicyWorkspace, issuePolicy, listPolicies, previewAddCoverage, previewCancellation, previewCorrection, previewLimitChange, previewRemoveCoverage, previewRenewal, removeCoverage, renewPolicy } from "@/server/services/policyService";
 import { authenticate } from "@/server/services/userService";
 import { resendEmail } from "@/server/services/emailService";
 import { fakeMailer } from "@/server/test/fakeMailer";
@@ -380,6 +380,55 @@ describe("statement as recorded after a transaction (the debrief scenario, then 
 
   it("a transaction that is not on this policy gives nothing", async () => {
     expect(statementAsRecorded((await getPolicyWorkspace(policyId))!, "CVL-2027-000009-T1")).toBeNull();
+  });
+});
+
+describe("renew: the debrief scenario, fully paid, into its next term", () => {
+  let policyId: string;
+  const renew = (expectedNetCents: number, deps = {}) => renewPolicy(policyId, { reason: "Annual renewal", expectedNetCents }, brokerId, deps);
+
+  beforeEach(async () => {
+    policyId = await debriefScenario();
+  });
+
+  it("Preview shows GL $3,650.00 and Cyber $1,825.00 for Jan 1 2028 to Jan 1 2029 (366 days), $5,475.00 due on the new policy, and writes nothing", async () => {
+    expect(await previewRenewal(policyId)).toMatchObject({
+      lines: [
+        { type: "premium_charge", amountCents: 365000, calc: { coveredDays: 366, termDays: 366, from: "2028-01-01", to: "2029-01-01" } },
+        { type: "premium_charge", amountCents: 182500 },
+      ],
+      netCents: 547500,
+      balanceCents: 0,
+      newBalanceCents: 547500,
+    });
+    expect((await listPolicies()).rows).toHaveLength(1);
+  });
+
+  it("Confirm issues CVL-2028-000002 for the same customer, T1 a renewal, linked both ways, and emails its declarations", async () => {
+    const mailer = fakeMailer();
+    await expect(renew(547000)).rejects.toThrow(PolicyChangedError); // a stale net takes no policy number
+
+    const renewed = await renew(547500, { mailer });
+
+    expect(renewed.policyNumber).toBe("CVL-2028-000002");
+    const ws = (await getPolicyWorkspace(renewed.policyId))!;
+    expect(ws.policy).toMatchObject({ status: "active", termStart: "2028-01-01", termEnd: "2029-01-01", termDays: 366, renewalOf: { id: policyId, policyNumber: "CVL-2027-000001" }, renewedAs: null });
+    expect(ws.customer.legalName).toBe("Newco Robotics Inc.");
+    expect(ws.timeline.map((t) => [t.displayId, t.type, t.effectiveDate, t.reason, t.netCents])).toEqual([["CVL-2028-000002-T1", "renewal", "2028-01-01", "Annual renewal", 547500]]);
+    expect(ws.balanceCents).toBe(547500);
+    expect((await getPolicyWorkspace(policyId))!.policy.renewedAs).toEqual({ id: renewed.policyId, policyNumber: "CVL-2028-000002" });
+    expect(mailer.sent.at(-1)!.subject).toBe("Your policy was renewed as CVL-2028-000002 [CVL-2028-000002-T1]");
+    expect(await pdfText(mailer.sent.at(-1)!.attachments[0].content as Buffer)).toContain("Renewal of CVL-2027-000001");
+  });
+
+  it("refuses a second renewal", async () => {
+    await renew(547500);
+    await expect(renew(547500)).rejects.toThrow(new AlreadyRenewedError("CVL-2027-000001 was already renewed as CVL-2028-000002."));
+  });
+
+  it("refuses a cancelled policy", async () => {
+    await cancelPolicy(policyId, { cancelDate: "2027-07-01", reason: "Closed", expectedNetCents: -276000, expectedRefundCents: 276000 }, brokerId, { stripe: fakeStripe() });
+    await expect(renew(547500)).rejects.toThrow(new PolicyNotActiveError("A cancelled policy is not renewed."));
   });
 });
 

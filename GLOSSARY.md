@@ -66,6 +66,10 @@ _Avoid_: partial cancellation, deletion
 A coverage row that a correction, a limit change or a coverage removal superseded. It stays visible next to the coverage that replaced it.
 _Avoid_: deleted, old coverage
 
+**Renewal**:
+The next term as a new policy for the same customer, linked to the one it renews (each keeps its own balance). It carries the coverages and limits in force on the last day, re-rated at today's rates for the new term's days. A policy is renewed once, and only while active.
+_Avoid_: extension, rollover
+
 **Cancellation**:
 Ends a policy on a cancel effective date. The policy is cancelled as soon as the cancellation is recorded, even if the effective date is later.
 _Avoid_: termination, void

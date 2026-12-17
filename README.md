@@ -15,7 +15,7 @@
 [![Postgres](https://img.shields.io/badge/Postgres-Neon-4169e1?logo=postgresql&logoColor=white)](drizzle/)
 [![Stripe](https://img.shields.io/badge/Stripe-test_mode-635bff?logo=stripe&logoColor=white)](#integrations)
 [![Mailtrap](https://img.shields.io/badge/Mailtrap-Email_Sandbox-22d172)](#integrations)
-[![Tests](https://img.shields.io/badge/tests-255_passing-e8a33d?logo=vitest&logoColor=white)](#testing)
+[![Tests](https://img.shields.io/badge/tests-263_passing-e8a33d?logo=vitest&logoColor=white)](#testing)
 
 **[Live app](https://coverline-beta.vercel.app)** · **[Video](#try-it)** · **[Reviewer path](#reviewer-path-2-minutes)** · **[Decision log](docs/decision-log.md)** · **[Spec](docs/SPEC.md)**
 
@@ -141,6 +141,7 @@ Rule of thumb: every day earlier adds $5.00, and every day later takes $5.00 off
 - **Correct an effective date** with a reversal and a new charge, never an edit
 - **Remove Cyber** mid-term: its charge is reversed and re-billed for the days it was in force; the credit waits for Refund credit
 - **Change General Liability's limits** mid-term, $1M/$2M or $2M/$4M: the stretch's charge is reversed and re-billed at the old limits up to the date and the new ones from it
+- **Renew** into the next term: a new linked policy with the coverages and limits in force on the last day, re-rated for its own 365 or 366 days, with its own balance and declarations
 - **Cancel** pro-rata. The return premium and the refund are computed and sent
 - **Payments and refunds** with their Stripe IDs, each linked to the Stripe test dashboard
 - **Refund credit**, **Retry refund**, and **Cancel pending payment** for a stuck bank debit
@@ -471,9 +472,9 @@ Rules that matter are enforced as low in the stack as possible, so a bug in one 
 ## Testing
 
 ```text
-src/domain/__tests__        84 tests   engine + money + earned premium: every golden number, exact to the cent
+src/domain/__tests__        88 tests   engine + money + earned premium: every golden number, exact to the cent
 src/lib/__tests__           16 tests   formatting (cents, signs, UTC dates, Stripe dashboard links)
-src/server/**/__tests__    155 tests   services on a real Postgres 18 (Docker); Stripe, Mailtrap and OpenRouter faked at the boundary
+src/server/**/__tests__    159 tests   services on a real Postgres 18 (Docker); Stripe, Mailtrap and OpenRouter faked at the boundary
 ```
 
 CI (GitHub Actions, `.github/workflows/ci.yml`) runs typecheck, lint and every test, services included on a Postgres 18 container, on each push to `main` and each pull request.
@@ -535,7 +536,7 @@ npm run dev                  # http://localhost:3000
 
 ```bash
 npm run test:db              # Postgres 18 in Docker on 127.0.0.1:54329, used only by the service tests
-npm test                     # 255 tests
+npm test                     # 263 tests
 npm run typecheck && npm run lint
 ```
 
@@ -567,7 +568,7 @@ npm run typecheck && npm run lint
 | No changes after cancellation, and no cancelling while a payment is pending | Each would need a rule for money that is already moving | Reinstatement as its own transaction, and a cancellation that waits for, or cancels, the pending payment |
 | One policy per customer email | The policyholder login is the customer's email | Issuing to an existing customer, which also makes the customer-level account above useful |
 
-**Out of scope:** claims, renewals, commissions, underwriting, and ACH returns or disputes after a payment succeeded.
+**Out of scope:** claims, commissions, underwriting, and ACH returns or disputes after a payment succeeded.
 
 ---
 

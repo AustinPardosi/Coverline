@@ -184,6 +184,31 @@ export async function removeCoverage(policyId: string, formData: FormData): Prom
   }
 }
 
+/** Preview the renewal: the next term's charges, on a new policy. */
+export async function previewRenewal(policyId: string): Promise<ActionResult<policyService.MoneyPreview>> {
+  await requireRole("broker");
+  try {
+    return { ok: true, data: await policyService.previewRenewal(policyId) };
+  } catch (error) {
+    return toFailure(error);
+  }
+}
+
+/** Confirm the renewal with the net the broker previewed. */
+export async function renewPolicy(policyId: string, formData: FormData): Promise<ActionResult<{ policyNumber: string }>> {
+  const session = await requireRole("broker");
+  const input = Confirmed.safeParse(Object.fromEntries(formData));
+  if (!input.success) return invalid(input.error);
+  try {
+    const { policyNumber } = await policyService.renewPolicy(policyId, input.data, session.userId);
+    revalidatePath(`/broker/policies/${policyId}`);
+    revalidatePath("/broker");
+    return { ok: true, data: { policyNumber } };
+  } catch (error) {
+    return toFailure(error);
+  }
+}
+
 const CancellationInput = z.object({ cancelDate: day("Pick the cancel date.") });
 const ExpectedRefund = z.object({ expectedRefundCents: z.coerce.number().int().min(0) });
 

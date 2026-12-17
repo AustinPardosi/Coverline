@@ -2,6 +2,13 @@
 
 Newest at the top. Times are local (WIB, UTC+7). Entries marked "planning" were made on 2026-12-17 while writing the spec, before the 48-hour trial window started; their exact times were not recorded.
 
+## 2026-12-18 05:45 · Renewal: the next term as a new, linked policy
+The spec listed renewals as out of scope; brokers renew every year, so these choices are ours:
+- **A new policy, not a longer one.** Every term is 12 months (money rule 3), so the next term is its own policy (`CVL-2028-…`) with `renewal_of_policy_id` pointing back. Its T1 is a `renewal` transaction; its balance, payments, statement and declarations are its own. One combined balance across policies stays out of scope.
+- **What carries over:** the coverages in force on the last day of the term (a row whose end is the term end), with their limits, re-rated at today's `RATING_V1` rates for the new term's real days. Cyber removed mid-term is not renewed; a $2M/$4M limit is. Golden case: CVL-2027-000001 (GL + Cyber) renews as Jan 1, 2028 to Jan 1, 2029, 366 of 366 days: GL +$3,650.00, Cyber +$1,825.00, net +$5,475.00; with GL at $2M/$4M, GL is +$5,475.00 and the net +$7,300.00.
+- **Once, while active, any time in the term.** A cancelled policy is not renewed; a second renewal is refused and names the policy it became (also a unique index). The demo dates are in the future, so there is no renewal window: the broker can renew at any time.
+- **Changes after renewing stay on the expiring policy.** A later endorsement or cancellation of the old term does not flow into the renewal; the broker changes the renewal itself. The renewal's declarations are emailed like a new policy's (subject "Your policy was renewed as …").
+
 ## 2026-12-18 05:28 · Remove the Cyber add-on mid-term, by reverse-and-rebill
 A startup that stops holding customer data drops Cyber. The spec only cancels whole policies, so these choices are ours:
 - **Reverse and re-bill, not a return premium on the row.** Cyber's one charge is reversed and the row comes back as start → removal date with its own pro-rata charge (no row at all when the date is on or before its start). A coverage row keeps exactly one charge, and `planCancellation` already returns nothing for a row that ended before the cancel date, so a later cancellation and the earned premium report need no change. Golden case: Cyber from Mar 1 removed Jul 1 posts −$1,530.00 and +$610.00, net −$920.00, the same as Cyber's return in "cancel Jul 1", and a cancellation on Jul 1 afterwards still refunds $2,760.00 in total.

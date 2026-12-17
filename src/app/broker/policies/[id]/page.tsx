@@ -1,4 +1,4 @@
-import { Ban, CalendarClock, CalendarDays, ChevronRight, CircleCheck, CircleMinus, CreditCard, Download, FileBadge, FileText, GitCommitVertical, Plus, Scale, ScrollText } from "lucide-react";
+import { Ban, CalendarClock, CalendarDays, ChevronRight, CircleCheck, CircleMinus, CreditCard, Download, FileBadge, FileText, GitCommitVertical, Plus, Repeat, Scale, ScrollText } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
@@ -23,7 +23,7 @@ import { DEMO_PASSWORD } from "@/lib/demo";
 import { DOCUMENT_KIND, formatDate, formatMoment, formatMoney, stripeDashboardUrl, TRANSACTION_LABEL } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { checkEmails, resendEmail } from "@/server/actions/emailActions";
-import { addCoverage, cancelPolicy, changeLimit, correctEffectiveDate, previewAddCoverage, previewCancellation, previewCorrection, previewLimitChange, previewRemoveCoverage, removeCoverage } from "@/server/actions/policyActions";
+import { addCoverage, cancelPolicy, changeLimit, correctEffectiveDate, previewAddCoverage, previewCancellation, previewCorrection, previewLimitChange, previewRemoveCoverage, previewRenewal, removeCoverage, renewPolicy } from "@/server/actions/policyActions";
 import { refundCredit, retryRefund } from "@/server/actions/refundActions";
 import { requireRole } from "@/server/auth/guards";
 import { getAi } from "@/server/integrations/openrouter";
@@ -129,6 +129,22 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
               <p className="flex items-center gap-2 text-sm text-ink-muted">
                 <CalendarDays className="size-4" strokeWidth={1.75} />
                 Term {formatDate(policy.termStart)} to {formatDate(policy.termEnd)} · {policy.termDays} days
+                {ws.policy.renewalOf && (
+                  <>
+                    {" · "}renewal of{" "}
+                    <Link href={`/broker/policies/${ws.policy.renewalOf.id}`} className="font-mono text-xs text-brand hover:underline">
+                      {ws.policy.renewalOf.policyNumber}
+                    </Link>
+                  </>
+                )}
+                {ws.policy.renewedAs && (
+                  <>
+                    {" · "}renewed as{" "}
+                    <Link href={`/broker/policies/${ws.policy.renewedAs.id}`} className="font-mono text-xs text-brand hover:underline">
+                      {ws.policy.renewedAs.policyNumber}
+                    </Link>
+                  </>
+                )}
               </p>
             </div>
             <dl className="flex gap-10">
@@ -275,6 +291,29 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
                 </Field>
                 <Field label="Reason">
                   <Input name="reason" required placeholder="e.g. Customer's new contract requires $2M per occurrence" />
+                </Field>
+              </MoneyDialog>
+            )}
+            {!cancelled && !ws.policy.renewedAs && (
+              <MoneyDialog
+                key="renew"
+                trigger={
+                  <>
+                    <Repeat />
+                    Renew
+                  </>
+                }
+                title="Renew into the next term"
+                confirmLabel="Confirm and issue"
+                preview={previewRenewal.bind(null, policy.id)}
+                confirm={renewPolicy.bind(null, policy.id)}
+              >
+                <p className="text-sm">
+                  A new policy from <strong className="font-semibold">{formatDate(policy.termEnd)}</strong> for the next 12 months, with the coverages in force
+                  on this one&apos;s last day at today&apos;s rates. Its balance starts at zero and its declarations are emailed; this policy and its balance do not change.
+                </p>
+                <Field label="Reason">
+                  <Input name="reason" required placeholder="e.g. Annual renewal, no changes" />
                 </Field>
               </MoneyDialog>
             )}

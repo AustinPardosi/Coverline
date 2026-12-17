@@ -5,6 +5,7 @@ import { Frame, money, render, s, Section, type Head } from "./parts";
 
 export type DeclarationsProps = {
   head: Head;
+  renewalOf?: string; // the policy number this one renews
   termStart: IsoDate;
   termEnd: IsoDate;
   termDays: number;
@@ -25,6 +26,7 @@ export function Declarations(p: DeclarationsProps) {
     <Frame title="Policy declarations" head={p.head}>
       <Section label="Policy period">
         <Text>{`${formatDate(p.termStart)} to ${formatDate(p.termEnd)} (${p.termDays} days). Coverage starts on the first day and ends at the start of the last.`}</Text>
+        {p.renewalOf && <Text>{`Renewal of ${p.renewalOf}, which ends as this period starts.`}</Text>}
       </Section>
 
       <Section label="Coverages and premium">
