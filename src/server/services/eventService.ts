@@ -15,6 +15,7 @@ type Outbound = {
   error?: string;
   paymentId?: string;
   refundId?: string;
+  emailId?: string;
 };
 
 /** Every call Coverline makes to a sandbox gets an outbound row in the integration log. */

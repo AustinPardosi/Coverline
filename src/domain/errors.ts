@@ -43,6 +43,17 @@ export class NothingToPayError extends DomainError {
     super("There is nothing to pay right now.");
   }
 }
+/** Resend is only for an email that failed; any other one is already on its way or in the sandbox. */
+export class EmailNotFailedError extends DomainError {
+  name = "EmailNotFailedError";
+  constructor() {
+    super("Only a failed email can be resent.");
+  }
+}
+/** Mailtrap is not configured or did not answer a read. */
+export class MailtrapUnavailableError extends DomainError {
+  name = "MailtrapUnavailableError";
+}
 /** Stripe did not answer; nothing was charged. */
 export class StripeUnavailableError extends DomainError {
   name = "StripeUnavailableError";

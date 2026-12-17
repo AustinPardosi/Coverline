@@ -6,9 +6,13 @@ import { RATING_V1 } from "@/domain/rating";
 import type { Calc, Cents, CoverageCode, IsoDate, Plan, PolicyState } from "@/domain/types";
 import { DEMO_PASSWORD } from "@/lib/demo";
 import { db } from "@/server/db/client";
-import { coverages, customers, ledgerEntries, payments, policies, policyTransactions, refunds, users } from "@/server/db/schema";
+import { coverages, customers, documents, emailMessages, ledgerEntries, payments, policies, policyTransactions, refunds, users } from "@/server/db/schema";
+import { getMailer, type Mailer } from "@/server/integrations/mailtrap";
 import { getStripe, type StripeCustomers, type StripeGateway } from "@/server/integrations/stripe";
+import { renderDeclarations } from "@/pdf/Declarations";
 import { ensureStripeCustomer } from "./customerService";
+import { storeDocument } from "./documentService";
+import { sendEmail } from "./emailService";
 import { createRefunds, sendRefunds } from "./refundService";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -51,14 +55,14 @@ async function postPlan(tx: Tx, policyId: string, transactionId: string, plan: P
 }
 
 /**
- * T1: the customer, its policyholder login, the policy, its coverages and charges, in one DB transaction.
- * The Stripe Customer is created after commit.
+ * T1: the customer, its policyholder login, the policy, its coverages and charges and its declarations PDF,
+ * in one DB transaction. The Stripe Customer is created and the declarations emailed after commit.
  */
-export async function issuePolicy(input: IssuePolicyInput, actorUserId: string, deps: { stripe?: StripeCustomers } = {}) {
+export async function issuePolicy(input: IssuePolicyInput, actorUserId: string, deps: { stripe?: StripeCustomers; mailer?: Mailer | null } = {}) {
   const email = input.customer.email.trim().toLowerCase();
   const passwordHash = await hash(DEMO_PASSWORD, 10);
 
-  const { policyId, customerId } = await db
+  const { policyId, customerId, emailId } = await db
     .transaction(async (tx) => {
       // Validate before taking display-ID numbers: sequences never roll back.
       const plan = planIssue({ termStart: input.termStartDate, includeCyber: input.includeCyber });
@@ -89,9 +93,29 @@ export async function issuePolicy(input: IssuePolicyInput, actorUserId: string, 
           actorUserId,
           input: { ...input, customer: { ...input.customer, email } },
         })
-        .returning({ id: policyTransactions.id });
+        .returning({ id: policyTransactions.id, displayId: policyTransactions.displayId, recordedAt: policyTransactions.recordedAt });
       await postPlan(tx, policy.id, t1.id, plan);
-      return { policyId: policy.id, customerId: customer.id };
+
+      const pdf = await renderDeclarations({
+        policyNumber: policy.policyNumber,
+        transactionDisplayId: t1.displayId,
+        issuedAt: t1.recordedAt,
+        insured: input.customer,
+        termStart: input.termStartDate,
+        termEnd: plan.termEnd,
+        termDays: plan.termDays,
+        coverages: plan.newCoverages.map((c) => {
+          const charge = plan.entries.find((e) => e.coverageRef === c.ref)!;
+          return { ...c, name: RATING_V1[c.code].name, chargedCents: charge.amountCents, coveredDays: charge.calc.coveredDays };
+        }),
+        totalCents: plan.netCents,
+      });
+      const { emailId } = await storeDocument(
+        tx,
+        { policyId: policy.id, transactionId: t1.id, kind: "declarations", fileName: `${policy.policyNumber}-declarations.pdf`, pdf },
+        { toEmail: email, subject: `Your policy ${policy.policyNumber} is active [${t1.displayId}]` },
+      );
+      return { policyId: policy.id, customerId: customer.id, emailId };
     })
     .catch((error) => {
       if (isUniqueViolation(error, "users_email_unique")) throw new EmailTakenError(); // lost a race for the email
@@ -99,6 +123,7 @@ export async function issuePolicy(input: IssuePolicyInput, actorUserId: string, 
     });
 
   await ensureStripeCustomer(customerId, deps.stripe ?? getStripe());
+  await sendEmail(emailId, { mailer: deps.mailer === undefined ? getMailer() : deps.mailer });
   return { policyId };
 }
 
@@ -270,7 +295,7 @@ export async function getPolicyWorkspace(policyId: string) {
     .where(eq(policies.id, policyId));
   if (!row) return null;
 
-  const [transactions, coverageRows, lines, paymentRows, refundRows] = await Promise.all([
+  const [transactions, coverageRows, lines, paymentRows, refundRows, documentRows] = await Promise.all([
     db
       .select({ transaction: policyTransactions, actorName: users.name })
       .from(policyTransactions)
@@ -286,6 +311,12 @@ export async function getPolicyWorkspace(policyId: string) {
       .innerJoin(payments, eq(payments.id, refunds.paymentId))
       .where(eq(refunds.policyId, policyId))
       .orderBy(asc(refunds.createdAt), asc(refunds.displayId)),
+    db
+      .select({ id: documents.id, displayId: documents.displayId, kind: documents.kind, fileName: documents.fileName, transactionId: documents.transactionId, createdAt: documents.createdAt, email: emailMessages })
+      .from(documents)
+      .leftJoin(emailMessages, eq(emailMessages.documentId, documents.id))
+      .where(eq(documents.policyId, policyId))
+      .orderBy(asc(documents.createdAt), asc(documents.displayId)),
   ]);
   const txn = new Map(transactions.map(({ transaction }) => [transaction.id, transaction]));
   const { policy, customer } = row;
@@ -335,6 +366,7 @@ export async function getPolicyWorkspace(policyId: string) {
       actorName,
       netCents: sum(lines.filter((l) => l.transactionId === t.id && PREMIUM_TYPES.has(l.type))), // what the broker previewed; a cancellation's refund line links to it too
     })),
+    documents: documentRows.map((d) => ({ ...d, transactionDisplayId: txn.get(d.transactionId)!.displayId })),
     statement: buildStatement(
       lines.map((l) => ({
         ...l,
