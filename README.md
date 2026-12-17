@@ -17,7 +17,7 @@
 [![Mailtrap](https://img.shields.io/badge/Mailtrap-Email_Sandbox-22d172)](#integrations)
 [![Tests](https://img.shields.io/badge/tests-194_passing-e8a33d?logo=vitest&logoColor=white)](#testing)
 
-**[Live app](#try-it)** · **[Video](#try-it)** · **[Reviewer path](#reviewer-path-2-minutes)** · **[Decision log](docs/decision-log.md)** · **[Spec](docs/SPEC.md)**
+**[Live app](https://coverline-beta.vercel.app)** · **[Video](#try-it)** · **[Reviewer path](#reviewer-path-2-minutes)** · **[Decision log](docs/decision-log.md)** · **[Spec](docs/SPEC.md)**
 
 </div>
 
@@ -56,7 +56,7 @@ An insurance policy is a promise that changes over time. Coverage gets added, a 
 
 | | |
 | --- | --- |
-| **Live app** | _link added at deploy_ |
+| **Live app** | **https://coverline-beta.vercel.app** |
 | **Video walkthrough (5 min)** | _link added after recording_ |
 
 | Role | Email | Password |
