@@ -24,7 +24,7 @@ export default defineConfig({
                 fileParallelism: false, // one database, truncated between tests
                 // Each test and its beforeEach make dozens of round trips to Neon (slow from far away).
                 testTimeout: 30_000,
-                hookTimeout: 30_000,
+                hookTimeout: 60_000, // a beforeEach that issues, endorses and pays a policy
               },
             },
           ]
