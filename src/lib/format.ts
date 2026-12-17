@@ -4,6 +4,7 @@ import type { Calc } from "@/domain/types";
 /** A policy transaction's type as the broker reads it (timeline, trace drawer). */
 export const TRANSACTION_LABEL = {
   new_business: "New business",
+  renewal: "Renewal",
   add_coverage: "Endorsement: add coverage",
   correct_effective_date: "Correction: effective date",
   change_limit: "Endorsement: change limits",
@@ -14,6 +15,7 @@ export const TRANSACTION_LABEL = {
 /** A policy transaction as the policyholder reads it (history, "Why this amount?"). */
 export const WHAT_HAPPENED = {
   new_business: "Your policy was issued",
+  renewal: "Your policy was renewed",
   add_coverage: "Coverage was added to your policy",
   correct_effective_date: "A start date on your policy was corrected",
   change_limit: "Your General Liability limits were changed",

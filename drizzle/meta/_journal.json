@@ -36,6 +36,13 @@
       "when": 1797546323825,
       "tag": "0004_remove_coverage",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797547215289,
+      "tag": "0005_renewal",
+      "breakpoints": true
     }
   ]
 }

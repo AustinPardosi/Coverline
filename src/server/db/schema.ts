@@ -25,7 +25,7 @@ import {
 export const userRole = pgEnum("user_role", ["broker", "policyholder"]);
 export const policyStatus = pgEnum("policy_status", ["active", "cancelled"]);
 export const coverageCode = pgEnum("coverage_code", ["GL", "CYBER"]);
-export const txnType = pgEnum("txn_type", ["new_business", "add_coverage", "correct_effective_date", "change_limit", "remove_coverage", "cancellation"]);
+export const txnType = pgEnum("txn_type", ["new_business", "renewal", "add_coverage", "correct_effective_date", "change_limit", "remove_coverage", "cancellation"]);
 export const ledgerType = pgEnum("ledger_type", [
   "premium_charge",
   "premium_reversal",
@@ -112,6 +112,9 @@ export const policies = pgTable(
     termEndDate: day("term_end_date").notNull(), // exclusive
     termDays: integer("term_days").notNull(),
     cancelEffectiveDate: day("cancel_effective_date"),
+    renewalOfPolicyId: uuid("renewal_of_policy_id")
+      .unique() // a policy is renewed once
+      .references((): AnyPgColumn => policies.id),
     createdAt: moment("created_at"),
   },
   (t) => [check("policies_term_check", sql`${t.termEndDate} > ${t.termStartDate}`)],
