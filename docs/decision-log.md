@@ -2,6 +2,9 @@
 
 Newest at the top. Times are local (WIB, UTC+7). Entries marked "planning" were made on 2026-12-17 while writing the spec, before the 48-hour trial window started; their exact times were not recorded.
 
+## 2026-12-18 02:35 · A refund Stripe refuses fails; only a refund Stripe never answered waits for Retry
+Before, any error from `POST /v1/refunds` kept the refund `pending` for "Retry refund". A refusal (e.g. the charge was already refunded in the dashboard) would never succeed, and while it stayed pending it held the credit back from "Refund credit". Now a refusal (stripe-node `StripeInvalidRequestError` for 400/404, `StripeCardError` for 402) marks the refund `failed` with Stripe's message and posts nothing, so the credit is refundable again with a new refund and a new key. No answer, a 5xx, a rate limit or an auth error still keeps it pending for Retry with the same key. I checked live in the sandbox: an over-large refund comes back as `StripeInvalidRequestError`, status 400. The broker's button says "Stripe refused RFD-…".
+
 ## 2026-12-18 02:28 · Review fixes: Replay, Stripe links, the reason field, the policyholder history
 From the rubric review (#21).
 - **Replay.** A replayed event that was already handled now says "Duplicate ignored: already handled, nothing changed." The handler adds `duplicate: true` only on a repeat delivery.

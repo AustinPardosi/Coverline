@@ -15,7 +15,7 @@
 [![Postgres](https://img.shields.io/badge/Postgres-Neon-4169e1?logo=postgresql&logoColor=white)](drizzle/)
 [![Stripe](https://img.shields.io/badge/Stripe-test_mode-635bff?logo=stripe&logoColor=white)](#integrations)
 [![Mailtrap](https://img.shields.io/badge/Mailtrap-Email_Sandbox-22d172)](#integrations)
-[![Tests](https://img.shields.io/badge/tests-193_passing-e8a33d?logo=vitest&logoColor=white)](#testing)
+[![Tests](https://img.shields.io/badge/tests-194_passing-e8a33d?logo=vitest&logoColor=white)](#testing)
 
 **[Live app](#try-it)** · **[Video](#try-it)** · **[Reviewer path](#reviewer-path-2-minutes)** · **[Decision log](docs/decision-log.md)** · **[Spec](docs/SPEC.md)**
 
@@ -459,7 +459,7 @@ Rules that matter are enforced as low in the stack as possible, so a bug in one 
 ```text
 src/domain/__tests__        64 tests   engine + money: every golden number, exact to the cent
 src/lib/__tests__           13 tests   formatting (cents, signs, UTC dates, Stripe dashboard links)
-src/server/**/__tests__    116 tests   services on a real Postgres 18 (Docker); Stripe, Mailtrap and OpenRouter faked at the boundary
+src/server/**/__tests__    117 tests   services on a real Postgres 18 (Docker); Stripe, Mailtrap and OpenRouter faked at the boundary
 ```
 
 The spec's **golden numbers** are asserted exactly. A few of them:
@@ -518,7 +518,7 @@ npm run dev                  # http://localhost:3000
 
 ```bash
 npm run test:db              # Postgres 18 in Docker on 127.0.0.1:54329, used only by the service tests
-npm test                     # 193 tests
+npm test                     # 194 tests
 npm run typecheck && npm run lint
 ```
 

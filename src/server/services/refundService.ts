@@ -4,7 +4,7 @@ import { NotFoundError, PolicyChangedError, StripeUnavailableError } from "@/dom
 import type { Cents, PolicyState } from "@/domain/types";
 import { db } from "@/server/db/client";
 import { ledgerEntries, payments, policies, refunds } from "@/server/db/schema";
-import { idempotencyKey, type StripeGateway, type StripeRefund } from "@/server/integrations/stripe";
+import { idempotencyKey, stripeRefused, type StripeGateway, type StripeRefund } from "@/server/integrations/stripe";
 import { logOutbound } from "./eventService";
 import type { ApplyOutcome } from "./paymentService";
 import { lockAndLoad } from "./policyService";
@@ -44,7 +44,7 @@ export async function createRefunds(tx: Tx, state: PolicyState, amountCents: Cen
     .returning();
 }
 
-/** After commit: one Stripe refund per row. One Stripe never answered stays pending for "Retry refund". */
+/** After commit: one Stripe refund per row. One Stripe never answered stays pending for "Retry refund"; one Stripe refused is failed. */
 export async function sendRefunds(rows: Refund[], deps: { stripe: StripeGateway }) {
   const sent = [];
   for (const refund of rows) {
@@ -69,6 +69,8 @@ export async function retryRefund(refundId: string, deps: { stripe: StripeGatewa
 /**
  * One Stripe refund for one refund row, outside any transaction. Stripe's answer is applied at once with
  * the webhook's own function. No answer: the row stays pending with the error for "Retry refund", and this throws.
+ * Refused (e.g. the charge was already refunded): the row fails with Stripe's message and posts nothing, so the
+ * credit is refundable again; resending the same request could never work.
  */
 async function sendRefund(refund: Refund, deps: { stripe: StripeGateway }) {
   const [payment] = await db.select({ intentId: payments.stripePaymentIntentId }).from(payments).where(eq(payments.id, refund.paymentId));
@@ -81,6 +83,13 @@ async function sendRefund(refund: Refund, deps: { stripe: StripeGateway }) {
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     await logOutbound({ provider: "stripe", type, externalId: key, payload: { request: params }, error: message, refundId: refund.id });
+    if (stripeRefused(error)) {
+      await db
+        .update(refunds)
+        .set({ status: "failed", failureReason: message, updatedAt: sql`now()` })
+        .where(and(eq(refunds.id, refund.id), eq(refunds.status, "pending"), isNull(refunds.stripeRefundId)));
+      return { displayId: refund.displayId, amountCents: refund.amountCents, status: "failed" as const };
+    }
     await db.update(refunds).set({ failureReason: message, updatedAt: sql`now()` }).where(and(eq(refunds.id, refund.id), isNull(refunds.stripeRefundId)));
     throw new StripeUnavailableError(`Stripe did not answer, so ${refund.displayId} has not started. Retry it in a moment.`);
   }

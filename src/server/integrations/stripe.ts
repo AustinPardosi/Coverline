@@ -42,3 +42,12 @@ export type StripeGateway = StripeCustomers & {
 export function idempotencyKey(row: { displayId: string; id: string }, action: string) {
   return `${row.displayId}:${action}:${row.id}`;
 }
+
+/**
+ * Stripe answered and said no: stripe-node types a 400/404 as StripeInvalidRequestError and a 402 as StripeCardError.
+ * The same request can never succeed. Anything else (no answer, 5xx, rate limit, auth) may succeed on a retry with the same key.
+ */
+export function stripeRefused(error: unknown): boolean {
+  const type = (error as { type?: unknown } | null)?.type;
+  return type === "StripeInvalidRequestError" || type === "StripeCardError";
+}

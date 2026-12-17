@@ -18,6 +18,8 @@ export async function refundCredit(policyId: string, expectedRefundCents: number
     const { refunds } = await refundService.refundCredit(policyId, { expectedRefundCents }, session.userId, { stripe: getStripe() });
     revalidatePath(`/broker/policies/${policyId}`);
     if (refunds.length === 0) return { ok: false, error: { code: "NothingToRefund", message: "Nothing to refund: the credit is already on its way back." } };
+    const refused = refunds.find((r) => r.status === "failed");
+    if (refused) return { ok: false, error: { code: "StripeRefused", message: `Stripe refused ${refused.displayId}; its row says why. The credit is still refundable.` } };
     return { ok: true, data: null };
   } catch (error) {
     return toFailure(error);

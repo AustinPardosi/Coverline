@@ -130,6 +130,27 @@ describe("Refund credit", () => {
   });
 });
 
+describe("Stripe refuses a refund", () => {
+  it("e.g. the charge was already refunded in the dashboard: the refund fails with Stripe's message, posts nothing, and the credit is refundable again", async () => {
+    stripe.answerRefunds("refused");
+    expect(await refundCredit(policyId, { expectedRefundCents: 3500 }, brokerId, { stripe })).toEqual({
+      refunds: [{ displayId: "RFD-000001", amountCents: 3500, status: "failed" }],
+    });
+
+    const ws = await workspace();
+    expect(ws.refunds).toMatchObject([{ status: "failed", stripeRefundId: null, failureReason: "Charge ch_test_1 has already been refunded.", canRetry: false }]);
+    expect(ws.statement.filter((l) => l.type === "refund" || l.type === "refund_reversal")).toEqual([]);
+    expect(ws).toMatchObject({ balanceCents: -3500, refundableCreditCents: 3500 }); // not held back by a refund that can never happen
+    await expect(retryRefund(ws.refunds[0].id, { stripe })).rejects.toThrow(NotFoundError); // the same request would be refused again
+
+    stripe.answerRefunds("succeeded");
+    expect(await refundCredit(policyId, { expectedRefundCents: 3500 }, brokerId, { stripe })).toEqual({
+      refunds: [{ displayId: "RFD-000002", amountCents: 3500, status: "succeeded" }],
+    });
+    expect(await workspace()).toMatchObject({ balanceCents: 0, refundableCreditCents: 0 });
+  });
+});
+
 describe("Retry refund", () => {
   it("when Stripe does not answer, the refund stays pending with the error; Retry refund resends the same request with the same key", async () => {
     stripe.answerRefunds("down");

@@ -8,7 +8,7 @@ export function fakeStripe({ down = false } = {}) {
   const intents = new Map<string, StripePaymentIntent>();
   const refunds = new Map<string, StripeRefund>();
   const sessionAmounts = new Map<string, number>();
-  let refundAnswer: "succeeded" | "pending" | "down" = "succeeded";
+  let refundAnswer: "succeeded" | "pending" | "down" | "refused" = "succeeded";
   const found = <T>(map: Map<string, T>, id: string) => {
     const object = map.get(id);
     if (!object) throw new Error(`No such object: ${id}`);
@@ -73,6 +73,9 @@ export function fakeStripe({ down = false } = {}) {
       async create(params: Stripe.RefundCreateParams, options: Stripe.RequestOptions) {
         calls.push({ method: "refunds.create", params, options });
         if (refundAnswer === "down") throw new Error("Stripe is unreachable");
+        // What stripe-node 23 throws when Stripe answers 400: `type` names the error class (node_modules/stripe/esm/Error.js).
+        if (refundAnswer === "refused")
+          throw Object.assign(new Error("Charge ch_test_1 has already been refunded."), { type: "StripeInvalidRequestError", statusCode: 400, code: "charge_already_refunded" });
         const refund: StripeRefund = {
           id: `re_test_${refunds.size + 1}`,
           status: refundAnswer,
@@ -88,7 +91,7 @@ export function fakeStripe({ down = false } = {}) {
       },
     },
 
-    /** How Stripe answers the next refund creates: `pending` is what a bank refund answers, `down` never answers. */
+    /** How Stripe answers the next refund creates: `pending` is what a bank refund answers, `down` never answers, `refused` is a 400. */
     answerRefunds(status: typeof refundAnswer) {
       refundAnswer = status;
     },
