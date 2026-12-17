@@ -23,7 +23,7 @@ function preview(termStart: string, includeCyber: boolean) {
 
 function Field({ id, label, className, ...props }: { id: string; label: string } & React.ComponentProps<typeof Input>) {
   return (
-    <div className={cn("space-y-2", className)}>
+    <div className={cn("space-y-1.5", className)}>
       <Label htmlFor={id}>{label}</Label>
       <Input id={id} name={id} {...props} />
     </div>
@@ -70,25 +70,31 @@ export function NewPolicyForm() {
           <CardContent className="space-y-4">
             <div className="grid gap-4 sm:grid-cols-2">
               <Field id="termStartDate" label="Term start" type="date" required value={termStart} onChange={(e) => setTermStart(e.target.value)} />
-              <div className="space-y-2">
+              <div className="space-y-1.5">
                 <Label htmlFor="termEnd">Term end (12 months)</Label>
                 <Input id="termEnd" readOnly disabled value={plan ? formatDate(plan.termEnd) : ""} placeholder="Set by the term start" />
               </div>
             </div>
-            <label className="flex items-start gap-3 text-sm">
-              <input type="checkbox" checked disabled className="mt-1" />
-              <span>
-                General Liability, {RATING_V1.GL.limitLabel}, {formatMoney(RATING_V1.GL.annualCents)} a year
-                <span className="block text-muted-foreground">Always included, for the whole term.</span>
-              </span>
-            </label>
-            <label className="flex items-start gap-3 text-sm">
-              <input type="checkbox" name="includeCyber" checked={includeCyber} onChange={(e) => setIncludeCyber(e.target.checked)} className="mt-1" />
-              <span>
-                Cyber Liability, {RATING_V1.CYBER.limitLabel}, {formatMoney(RATING_V1.CYBER.annualCents)} a year
-                <span className="block text-muted-foreground">Optional, from the term start. It can also be added later.</span>
-              </span>
-            </label>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="flex items-start gap-3 rounded-md border border-brand/40 bg-brand-tint/60 p-4 text-sm">
+                <input type="checkbox" checked disabled className="mt-0.5 size-4" />
+                <span className="space-y-1">
+                  <span className="block font-medium">General Liability</span>
+                  <span className="block text-ink-muted">{RATING_V1.GL.limitLabel}</span>
+                  <span className="block font-mono font-medium">{formatMoney(RATING_V1.GL.annualCents)} a year</span>
+                  <span className="block text-xs text-ink-muted">Always included, for the whole term.</span>
+                </span>
+              </label>
+              <label className="flex cursor-pointer items-start gap-3 rounded-md border border-line-strong/50 p-4 text-sm transition-colors hover:border-brand has-checked:border-brand/40 has-checked:bg-brand-tint/60">
+                <input type="checkbox" name="includeCyber" checked={includeCyber} onChange={(e) => setIncludeCyber(e.target.checked)} className="mt-0.5 size-4" />
+                <span className="space-y-1">
+                  <span className="block font-medium">Cyber Liability</span>
+                  <span className="block text-ink-muted">{RATING_V1.CYBER.limitLabel}</span>
+                  <span className="block font-mono font-medium">{formatMoney(RATING_V1.CYBER.annualCents)} a year</span>
+                  <span className="block text-xs text-ink-muted">Optional, from the term start. It can also be added later.</span>
+                </span>
+              </label>
+            </div>
           </CardContent>
         </Card>
       </div>
@@ -100,34 +106,32 @@ export function NewPolicyForm() {
         <CardContent className="space-y-4">
           {plan ? (
             <>
-              <ul className="space-y-3 text-sm">
+              <ul className="divide-y divide-line/70 overflow-hidden rounded-md bg-brand-tint text-sm">
                 {plan.entries.map((e) => (
-                  <li key={e.coverageRef} className="flex justify-between gap-4">
+                  <li key={e.coverageRef} className="flex justify-between gap-4 px-3 py-2.5">
                     <span>
                       {e.description}
-                      <span className="block text-xs text-muted-foreground">
-                        {formatFormula(e.calc)}
-                      </span>
+                      <span className="block font-mono text-xs text-ink-muted">{formatFormula(e.calc)}</span>
                     </span>
                     <Money cents={e.amountCents} signed />
                   </li>
                 ))}
               </ul>
-              <div className="flex justify-between border-t pt-3 font-medium">
-                <span>Amount due at issue</span>
-                <Money cents={plan.netCents} />
+              <div className="flex items-baseline justify-between gap-4 px-3">
+                <span className="text-label text-status-due">Amount due at issue</span>
+                <Money cents={plan.netCents} className="text-2xl text-status-due" />
               </div>
               <input type="hidden" name="expectedNetCents" value={plan.netCents} />
             </>
           ) : (
-            <p className="text-sm text-muted-foreground">Pick a term start to see the premium.</p>
+            <p className="rounded-md border border-dashed border-line-strong/40 px-4 py-8 text-center text-sm text-ink-muted">Pick a term start to see the premium.</p>
           )}
           {state && !state.ok && (
-            <p role="alert" className="text-sm text-destructive">
+            <p role="alert" className="text-sm text-status-failed">
               {state.error.message}
             </p>
           )}
-          <Button type="submit" className="w-full" disabled={!plan || pending}>
+          <Button type="submit" size="lg" className="w-full" disabled={!plan || pending}>
             {pending ? "Issuing…" : "Issue policy"}
           </Button>
         </CardContent>

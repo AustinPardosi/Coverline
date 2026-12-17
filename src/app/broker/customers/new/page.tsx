@@ -8,9 +8,9 @@ export default async function NewPolicyPage() {
   await requireRole("broker");
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold">New policy</h1>
-        <p className="text-sm text-muted-foreground">
+      <div className="space-y-1">
+        <h1 className="text-display">New policy</h1>
+        <p className="text-sm text-ink-muted">
           Create the customer and issue Startup Liability for a 12-month term. The customer gets a policyholder login.
         </p>
       </div>

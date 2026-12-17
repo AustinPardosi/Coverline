@@ -1,19 +1,24 @@
+import { Ban, CalendarClock, CalendarDays, ChevronRight, CircleCheck, CreditCard, FileText, GitCommitVertical, Plus, ScrollText } from "lucide-react";
+import Link from "next/link";
 import { notFound } from "next/navigation";
+import type { ReactNode } from "react";
 import { ActionButton } from "@/components/ActionButton";
 import { CancelPendingPaymentButton } from "@/components/CancelPendingPaymentButton";
+import { CoverageTerm } from "@/components/CoverageTerm";
 import { EmailToAction } from "@/components/EmailToAction";
-import { Money } from "@/components/Money";
+import { Money, balanceTone } from "@/components/Money";
 import { MoneyDialog } from "@/components/MoneyDialog";
 import { PolicyTimeline } from "@/components/PolicyTimeline";
+import { EmptyState, Section } from "@/components/Section";
 import { StatementTable } from "@/components/StatementTable";
 import { StatusBadge } from "@/components/StatusBadge";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { RATING_V1 } from "@/domain/rating";
 import { DEMO_PASSWORD } from "@/lib/demo";
 import { DOCUMENT_KIND, formatDate, formatMoment, formatMoney, stripeDashboardUrl } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import { checkEmails, resendEmail } from "@/server/actions/emailActions";
 import { addCoverage, cancelPolicy, correctEffectiveDate, previewAddCoverage, previewCancellation, previewCorrection } from "@/server/actions/policyActions";
 import { refundCredit, retryRefund } from "@/server/actions/refundActions";
@@ -23,24 +28,35 @@ import { getOpenSuggestion, type Suggestion } from "@/server/services/aiService"
 import { getPolicyWorkspace } from "@/server/services/policyService";
 import { traceStatement } from "@/server/services/traceService";
 
-/** Inside a dialog an AI suggestion opened: what it relied on, and its id so confirming links the transaction. */
 function StripeLink({ id }: { id: string | null }) {
-  if (!id) return <span className="text-muted-foreground">—</span>;
+  if (!id) return <span className="text-ink-muted">—</span>;
   return (
-    <a href={stripeDashboardUrl(id)} target="_blank" rel="noreferrer" className="font-mono text-xs underline underline-offset-4">
+    <a href={stripeDashboardUrl(id)} target="_blank" rel="noreferrer" className="font-mono text-xs text-brand underline-offset-4 hover:underline">
       {id}
     </a>
   );
 }
 
+/** Inside a dialog an AI suggestion opened: what it relied on, and its id so confirming links the transaction. */
 function FromAi({ suggestion }: { suggestion: Suggestion }) {
   return (
     <>
       <input type="hidden" name="aiSuggestionId" value={suggestion.id} />
-      <p className="rounded-md bg-muted px-3 py-2 text-sm">
+      <p className="rounded-md border border-brand/20 bg-brand-tint px-3 py-2 text-sm">
         AI filled this in from the note: “{suggestion.evidenceQuote}” ({suggestion.confidence} confidence). Check the fields, then Preview.
       </p>
     </>
+  );
+}
+
+/** A dialog field: label, control, optional hint. */
+function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+  return (
+    <label className="block space-y-1.5">
+      <span className="block text-label text-ink-muted">{label}</span>
+      {children}
+      {hint && <span className="block text-xs text-ink-muted">{hint}</span>}
+    </label>
   );
 }
 
@@ -57,291 +73,323 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
   const suggestion = aiOn && typeof suggestionId === "string" ? await getOpenSuggestion(suggestionId, policy.id) : null;
   const suggested = (action: Suggestion["action"]) => (suggestion?.action === action ? suggestion : null);
   const [add, correct, cancel] = [suggested("add_coverage"), suggested("correct_effective_date"), suggested("cancel_policy")];
+  const balance = balanceTone(ws.balanceCents);
+  const hasActions = !cancelled || ws.refundableCreditCents > 0;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       {issued && (
-        <div role="status" className="rounded-lg border bg-muted/40 p-4 text-sm">
-          <p className="font-medium">Policy issued.</p>
-          <p className="text-muted-foreground">
-            The policyholder can sign in as <span className="font-mono text-foreground">{customer.email}</span> with password{" "}
-            <span className="font-mono text-foreground">{DEMO_PASSWORD}</span>.
-          </p>
+        <div role="status" className="flex gap-3 rounded-md border border-brand/25 bg-brand-tint px-4 py-3 text-sm">
+          <CircleCheck className="mt-0.5 size-4 shrink-0 text-brand" strokeWidth={1.75} />
+          <div>
+            <p className="font-medium">Policy issued.</p>
+            <p className="text-ink-muted">
+              The policyholder can sign in as <span className="font-mono text-ink">{customer.email}</span> with password{" "}
+              <span className="font-mono text-ink">{DEMO_PASSWORD}</span>.
+            </p>
+          </div>
         </div>
       )}
 
-      <header className="flex flex-wrap items-start justify-between gap-6">
-        <div className="space-y-1">
-          <div className="flex items-center gap-3">
-            <h1 className="font-mono text-xl font-semibold">{policy.policyNumber}</h1>
-            <StatusBadge status={policy.status} label={policy.cancelEffectiveDate ? `Cancelled · effective ${formatDate(policy.cancelEffectiveDate)}` : undefined} />
-          </div>
-          <p>
-            {customer.legalName} <span className="text-sm text-muted-foreground">· {customer.displayId}</span>
-            {customer.stripeCustomerId && (
-              <span className="text-sm text-muted-foreground">
-                {" · "}
-                <StripeLink id={customer.stripeCustomerId} />
-              </span>
-            )}
-          </p>
-          <p className="text-sm text-muted-foreground">
-            Term {formatDate(policy.termStart)} to {formatDate(policy.termEnd)} ({policy.termDays} days)
-          </p>
-        </div>
-        <dl className="flex gap-8 text-right">
-          <div>
-            <dt className="text-sm text-muted-foreground">{ws.balanceCents < 0 ? "Credit" : "Amount due"}</dt>
-            <dd className="text-2xl font-semibold">
-              <Money cents={Math.abs(ws.balanceCents)} />
-            </dd>
-          </div>
-          <div>
-            <dt className="text-sm text-muted-foreground">{cancelled ? "Earned premium" : "Policy premium"}</dt>
-            <dd className="text-2xl font-semibold">
-              <Money cents={ws.premiumCents} />
-            </dd>
-          </div>
-        </dl>
-      </header>
+      <div className="space-y-3">
+        <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-sm text-ink-muted">
+          <Link href="/broker" className="hover:text-ink">
+            Policies
+          </Link>
+          <ChevronRight className="size-3.5" />
+          <span className="font-mono text-xs text-ink">{policy.policyNumber}</span>
+        </nav>
 
-      <div className="flex flex-wrap gap-2">
-        {!cancelled && !liveCyber && (
-          <MoneyDialog
-            key={add?.id ?? "add"}
-            defaultOpen={Boolean(add)}
-            trigger="Add coverage"
-            title="Add coverage"
-            confirmLabel="Confirm and post"
-            preview={previewAddCoverage.bind(null, policy.id)}
-            confirm={addCoverage.bind(null, policy.id)}
-          >
-            {add && <FromAi suggestion={add} />}
-            <label className="block space-y-1 text-sm">
-              <span>Coverage</span>
-              <select name="code" className="h-9 w-full rounded-md border bg-background px-2">
-                <option value="CYBER">
-                  {RATING_V1.CYBER.name}, {RATING_V1.CYBER.limitLabel}, {formatMoney(RATING_V1.CYBER.annualCents)} a year
-                </option>
-              </select>
-            </label>
-            <label className="block space-y-1 text-sm">
-              <span>Effective date</span>
-              <Input type="date" name="effectiveDate" min={policy.termStart} max={lastDay} defaultValue={add?.effectiveDate} required />
-              <span className="block text-xs text-muted-foreground">
-                Inside the term, {formatDate(policy.termStart)} to {formatDate(policy.termEnd)}. It runs to the term end.
-              </span>
-            </label>
-            <label className="block space-y-1 text-sm">
-              <span>Reason</span>
-              <Input name="reason" required placeholder="e.g. Customer asked for Cyber" defaultValue={add?.reason} />
-            </label>
-          </MoneyDialog>
-        )}
-        {!cancelled && liveCyber && (
-          <MoneyDialog
-            key={correct?.id ?? "correct"}
-            defaultOpen={Boolean(correct)}
-            trigger="Correct effective date"
-            title="Correct Cyber's effective date"
-            confirmLabel="Confirm and post"
-            preview={previewCorrection.bind(null, policy.id)}
-            confirm={correctEffectiveDate.bind(null, policy.id)}
-          >
-            <input type="hidden" name="coverageId" value={liveCyber.id} />
-            {correct && <FromAi suggestion={correct} />}
-            <p className="text-sm">
-              {liveCyber.name} now starts on <strong>{formatDate(liveCyber.effectiveDate)}</strong>. Its charge is reversed and re-rated from
-              the new date to the term end. General Liability always starts on the term start.
-            </p>
-            <label className="block space-y-1 text-sm">
-              <span>New effective date</span>
-              <Input type="date" name="newEffectiveDate" min={policy.termStart} max={lastDay} defaultValue={correct?.effectiveDate} required />
-            </label>
-            <label className="block space-y-1 text-sm">
-              <span>Reason</span>
-              <Input name="reason" required placeholder="e.g. Customer gave the wrong start date" defaultValue={correct?.reason} />
-            </label>
-          </MoneyDialog>
-        )}
-        {!cancelled && (
-          <MoneyDialog
-            key={cancel?.id ?? "cancel"}
-            defaultOpen={Boolean(cancel)}
-            trigger="Cancel policy"
-            title="Cancel the policy"
-            confirmLabel="Confirm cancellation"
-            preview={previewCancellation.bind(null, policy.id)}
-            confirm={cancelPolicy.bind(null, policy.id)}
-          >
-            {cancel && <FromAi suggestion={cancel} />}
-            <p className="text-sm">
-              Pro-rata, no penalty: each coverage returns its unused days. The policy is cancelled as soon as you confirm, and any credit left is
-              refunded through Stripe.
-            </p>
-            <label className="block space-y-1 text-sm">
-              <span>Cancel date</span>
-              <Input type="date" name="cancelDate" min={policy.termStart} max={lastDay} defaultValue={cancel?.effectiveDate} required />
-              <span className="block text-xs text-muted-foreground">
-                Inside the term. {formatDate(policy.termStart)} returns everything.
-              </span>
-            </label>
-            <label className="block space-y-1 text-sm">
-              <span>Reason</span>
-              <Input name="reason" required placeholder="e.g. Customer closed the business" defaultValue={cancel?.reason} />
-            </label>
-          </MoneyDialog>
-        )}
-        {ws.refundableCreditCents > 0 && (
-          <ActionButton
-            action={refundCredit.bind(null, policy.id, ws.refundableCreditCents)}
-            label={`Refund credit ${formatMoney(ws.refundableCreditCents)}`}
-            pendingLabel="Refunding…"
-          />
-        )}
+        <section className="overflow-hidden rounded-md border border-line bg-surface">
+          <div className="flex flex-wrap items-start justify-between gap-8 p-6">
+            <div className="min-w-0 space-y-2">
+              <div className="flex flex-wrap items-center gap-3">
+                <h1 className="text-display">{customer.legalName}</h1>
+                <StatusBadge status={policy.status} label={policy.cancelEffectiveDate ? `Cancelled · effective ${formatDate(policy.cancelEffectiveDate)}` : undefined} />
+              </div>
+              <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink-muted">
+                <span className="font-mono text-ink">{policy.policyNumber}</span>
+                <span aria-hidden>·</span>
+                <span className="font-mono text-xs">{customer.displayId}</span>
+                {customer.stripeCustomerId && (
+                  <>
+                    <span aria-hidden>·</span>
+                    <StripeLink id={customer.stripeCustomerId} />
+                  </>
+                )}
+              </p>
+              <p className="flex items-center gap-2 text-sm text-ink-muted">
+                <CalendarDays className="size-4" strokeWidth={1.75} />
+                Term {formatDate(policy.termStart)} to {formatDate(policy.termEnd)} · {policy.termDays} days
+              </p>
+            </div>
+            <dl className="flex gap-10">
+              <div className="space-y-1">
+                <dt className={cn("text-label", balance.className)}>{balance.label}</dt>
+                <dd>
+                  <Money cents={Math.abs(ws.balanceCents)} className={cn("text-amount", balance.className)} />
+                </dd>
+              </div>
+              <div className="space-y-1">
+                <dt className="text-label text-ink-muted">{cancelled ? "Earned premium" : "Policy premium"}</dt>
+                <dd>
+                  <Money cents={ws.premiumCents} className="text-amount" />
+                </dd>
+              </div>
+            </dl>
+          </div>
+
+          {hasActions && (
+            <div className="flex flex-wrap items-center gap-2 border-t border-line bg-paper/50 px-6 py-3">
+              {!cancelled && !liveCyber && (
+                <MoneyDialog
+                  key={add?.id ?? "add"}
+                  defaultOpen={Boolean(add)}
+                  trigger={
+                    <>
+                      <Plus />
+                      Add coverage
+                    </>
+                  }
+                  title="Add coverage"
+                  confirmLabel="Confirm and post"
+                  preview={previewAddCoverage.bind(null, policy.id)}
+                  confirm={addCoverage.bind(null, policy.id)}
+                >
+                  {add && <FromAi suggestion={add} />}
+                  <Field label="Coverage">
+                    <select name="code" className="h-9 w-full rounded-sm border border-line-strong bg-surface px-2.5 text-sm">
+                      <option value="CYBER">
+                        {RATING_V1.CYBER.name}, {RATING_V1.CYBER.limitLabel}, {formatMoney(RATING_V1.CYBER.annualCents)} a year
+                      </option>
+                    </select>
+                  </Field>
+                  <Field label="Effective date" hint={`Inside the term, ${formatDate(policy.termStart)} to ${formatDate(policy.termEnd)}. It runs to the term end.`}>
+                    <Input type="date" name="effectiveDate" min={policy.termStart} max={lastDay} defaultValue={add?.effectiveDate} required />
+                  </Field>
+                  <Field label="Reason">
+                    <Input name="reason" required placeholder="e.g. Customer asked for Cyber" defaultValue={add?.reason} />
+                  </Field>
+                </MoneyDialog>
+              )}
+              {!cancelled && liveCyber && (
+                <MoneyDialog
+                  key={correct?.id ?? "correct"}
+                  defaultOpen={Boolean(correct)}
+                  trigger={
+                    <>
+                      <CalendarClock />
+                      Correct effective date
+                    </>
+                  }
+                  title="Correct Cyber's effective date"
+                  confirmLabel="Confirm and post"
+                  preview={previewCorrection.bind(null, policy.id)}
+                  confirm={correctEffectiveDate.bind(null, policy.id)}
+                >
+                  <input type="hidden" name="coverageId" value={liveCyber.id} />
+                  {correct && <FromAi suggestion={correct} />}
+                  <p className="text-sm">
+                    {liveCyber.name} now starts on <strong className="font-semibold">{formatDate(liveCyber.effectiveDate)}</strong>. Its charge is reversed and
+                    re-rated from the new date to the term end. General Liability always starts on the term start.
+                  </p>
+                  <Field label="New effective date">
+                    <Input type="date" name="newEffectiveDate" min={policy.termStart} max={lastDay} defaultValue={correct?.effectiveDate} required />
+                  </Field>
+                  <Field label="Reason">
+                    <Input name="reason" required placeholder="e.g. Customer gave the wrong start date" defaultValue={correct?.reason} />
+                  </Field>
+                </MoneyDialog>
+              )}
+              {ws.refundableCreditCents > 0 && (
+                <ActionButton
+                  action={refundCredit.bind(null, policy.id, ws.refundableCreditCents)}
+                  label={`Refund credit ${formatMoney(ws.refundableCreditCents)}`}
+                  pendingLabel="Refunding…"
+                />
+              )}
+              {!cancelled && (
+                <div className="ml-auto">
+                  <MoneyDialog
+                    key={cancel?.id ?? "cancel"}
+                    defaultOpen={Boolean(cancel)}
+                    danger
+                    trigger={
+                      <>
+                        <Ban />
+                        Cancel policy
+                      </>
+                    }
+                    title="Cancel the policy"
+                    confirmLabel="Confirm cancellation"
+                    preview={previewCancellation.bind(null, policy.id)}
+                    confirm={cancelPolicy.bind(null, policy.id)}
+                  >
+                    {cancel && <FromAi suggestion={cancel} />}
+                    <p className="text-sm">
+                      Pro-rata, no penalty: each coverage returns its unused days. The policy is cancelled as soon as you confirm, and any credit left is
+                      refunded through Stripe.
+                    </p>
+                    <Field label="Cancel date" hint={`Inside the term. ${formatDate(policy.termStart)} returns everything.`}>
+                      <Input type="date" name="cancelDate" min={policy.termStart} max={lastDay} defaultValue={cancel?.effectiveDate} required />
+                    </Field>
+                    <Field label="Reason">
+                      <Input name="reason" required placeholder="e.g. Customer closed the business" defaultValue={cancel?.reason} />
+                    </Field>
+                  </MoneyDialog>
+                </div>
+              )}
+            </div>
+          )}
+        </section>
       </div>
 
       {aiOn && <EmailToAction policyId={policy.id} />}
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Coverages</CardTitle>
-        </CardHeader>
-        <CardContent>
+      <Section title="Coverages">
+        <CoverageTerm termStart={policy.termStart} termEnd={policy.termEnd} coverages={ws.coverages.filter((c) => !c.supersededBy)} cancelled={cancelled} />
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Coverage</TableHead>
+              <TableHead>Limit</TableHead>
+              <TableHead className="text-right">Annual premium</TableHead>
+              <TableHead>Effective</TableHead>
+              <TableHead>Ends</TableHead>
+              <TableHead>Status</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {ws.coverages.map((c) => (
+              <TableRow key={c.id} className={c.supersededBy ? "text-ink-muted" : undefined}>
+                <TableCell className={cn(!c.supersededBy && "font-medium")}>
+                  {c.name} <span className="font-mono text-xs font-normal text-ink-muted">{c.code}</span>
+                </TableCell>
+                <TableCell>{c.limitLabel}</TableCell>
+                <TableCell className="text-right">
+                  <Money cents={c.annualPremiumCents} />
+                </TableCell>
+                <TableCell>{formatDate(c.effectiveDate)}</TableCell>
+                <TableCell>{formatDate(c.endDate)}</TableCell>
+                <TableCell>
+                  {c.supersededBy ? (
+                    <StatusBadge status="replaced" label={`Replaced by ${c.supersededBy}`} />
+                  ) : cancelled ? (
+                    <StatusBadge status="cancelled" />
+                  ) : (
+                    <StatusBadge status="live" />
+                  )}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </Section>
+
+      <Section
+        title={`Payments${ws.refunds.length > 0 ? " and refunds" : ""}`}
+        aside={
+          <p className="text-sm text-ink-muted">
+            Payable now <Money cents={ws.payableNowCents} className="ml-1 text-ink" />
+          </p>
+        }
+      >
+        {ws.payments.length === 0 ? (
+          <EmptyState icon={<CreditCard />}>No payments yet.</EmptyState>
+        ) : (
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Coverage</TableHead>
-                <TableHead>Limit</TableHead>
-                <TableHead className="text-right">Annual premium</TableHead>
-                <TableHead>Effective</TableHead>
-                <TableHead>Ends</TableHead>
+                <TableHead>Payment</TableHead>
+                <TableHead>Method</TableHead>
                 <TableHead>Status</TableHead>
+                <TableHead>Stripe</TableHead>
+                <TableHead className="text-right">Amount</TableHead>
+                <TableHead>Started</TableHead>
+                <TableHead>Stripe said</TableHead>
+                <TableHead />
               </TableRow>
             </TableHeader>
             <TableBody>
-              {ws.coverages.map((c) => (
-                <TableRow key={c.id} className={c.supersededBy ? "text-muted-foreground" : undefined}>
+              {ws.payments.map((p) => (
+                <TableRow key={p.id}>
+                  <TableCell className="font-mono text-xs">{p.displayId}</TableCell>
+                  <TableCell>{p.method === "us_bank_account" ? "Bank" : "Card"}</TableCell>
                   <TableCell>
-                    {c.name} <span className="text-xs text-muted-foreground">({c.code})</span>
+                    <StatusBadge status={p.status} />
                   </TableCell>
-                  <TableCell>{c.limitLabel}</TableCell>
+                  <TableCell>
+                    <StripeLink id={p.stripePaymentIntentId} />
+                  </TableCell>
                   <TableCell className="text-right">
-                    <Money cents={c.annualPremiumCents} />
+                    <Money cents={p.amountCents} />
                   </TableCell>
-                  <TableCell>{formatDate(c.effectiveDate)}</TableCell>
-                  <TableCell>{formatDate(c.endDate)}</TableCell>
-                  <TableCell>
-                    {c.supersededBy ? (
-                      <StatusBadge status="replaced" label={`Replaced by ${c.supersededBy}`} />
-                    ) : cancelled ? (
-                      <StatusBadge status="cancelled" />
-                    ) : (
-                      <StatusBadge status="live" />
-                    )}
-                  </TableCell>
+                  <TableCell className="text-ink-muted">{formatMoment(p.createdAt)}</TableCell>
+                  <TableCell className="max-w-xs whitespace-normal text-ink-muted">{p.failureMessage ?? ""}</TableCell>
+                  <TableCell>{p.status === "pending" && p.method === "us_bank_account" && <CancelPendingPaymentButton paymentId={p.id} />}</TableCell>
                 </TableRow>
               ))}
             </TableBody>
           </Table>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>
-            Payments{ws.refunds.length > 0 && " and refunds"} <span className="text-sm font-normal text-muted-foreground">· payable now <Money cents={ws.payableNowCents} /></span>
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          {ws.payments.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No payments yet.</p>
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Payment</TableHead>
-                  <TableHead>Method</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Stripe</TableHead>
-                  <TableHead className="text-right">Amount</TableHead>
-                  <TableHead>Started</TableHead>
-                  <TableHead>Stripe said</TableHead>
-                  <TableHead />
+        )}
+        {ws.refunds.length > 0 && (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Refund</TableHead>
+                <TableHead>From</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead>Stripe</TableHead>
+                <TableHead className="text-right">Amount</TableHead>
+                <TableHead>Requested</TableHead>
+                <TableHead>Stripe said</TableHead>
+                <TableHead />
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {ws.refunds.map((r) => (
+                <TableRow key={r.id}>
+                  <TableCell className="font-mono text-xs">{r.displayId}</TableCell>
+                  <TableCell className="font-mono text-xs">{r.paymentDisplayId}</TableCell>
+                  <TableCell>
+                    <StatusBadge status={r.status} />
+                  </TableCell>
+                  <TableCell>
+                    <StripeLink id={r.stripeRefundId} />
+                  </TableCell>
+                  <TableCell className="text-right">
+                    <Money cents={r.amountCents} />
+                  </TableCell>
+                  <TableCell className="text-ink-muted">{formatMoment(r.createdAt)}</TableCell>
+                  <TableCell className="max-w-xs whitespace-normal text-ink-muted">
+                    {r.canRetry && r.failureReason
+                      ? `No answer: ${r.failureReason}`
+                      : r.status === "failed"
+                        ? `${(r.failureReason ?? "unknown").replace(/_/g, " ")}. The credit is back; refund it again.`
+                        : ""}
+                  </TableCell>
+                  <TableCell>{r.canRetry && <ActionButton action={retryRefund.bind(null, r.id)} label="Retry refund" pendingLabel="Retrying…" size="sm" />}</TableCell>
                 </TableRow>
-              </TableHeader>
-              <TableBody>
-                {ws.payments.map((p) => (
-                  <TableRow key={p.id}>
-                    <TableCell className="font-mono">{p.displayId}</TableCell>
-                    <TableCell>{p.method === "us_bank_account" ? "Bank" : "Card"}</TableCell>
-                    <TableCell>
-                      <StatusBadge status={p.status} />
-                    </TableCell>
-                    <TableCell>
-                      <StripeLink id={p.stripePaymentIntentId} />
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <Money cents={p.amountCents} />
-                    </TableCell>
-                    <TableCell className="text-sm text-muted-foreground">{formatMoment(p.createdAt)}</TableCell>
-                    <TableCell className="max-w-xs text-sm whitespace-normal text-muted-foreground">{p.failureMessage ?? ""}</TableCell>
-                    <TableCell>{p.status === "pending" && p.method === "us_bank_account" && <CancelPendingPaymentButton paymentId={p.id} />}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
-          {ws.refunds.length > 0 && (
-            <Table className="mt-4">
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Refund</TableHead>
-                  <TableHead>From</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Stripe</TableHead>
-                  <TableHead className="text-right">Amount</TableHead>
-                  <TableHead>Requested</TableHead>
-                  <TableHead>Stripe said</TableHead>
-                  <TableHead />
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {ws.refunds.map((r) => (
-                  <TableRow key={r.id}>
-                    <TableCell className="font-mono">{r.displayId}</TableCell>
-                    <TableCell className="font-mono">{r.paymentDisplayId}</TableCell>
-                    <TableCell>
-                      <StatusBadge status={r.status} />
-                    </TableCell>
-                    <TableCell>
-                      <StripeLink id={r.stripeRefundId} />
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <Money cents={r.amountCents} />
-                    </TableCell>
-                    <TableCell className="text-sm text-muted-foreground">{formatMoment(r.createdAt)}</TableCell>
-                    <TableCell className="max-w-xs text-sm whitespace-normal text-muted-foreground">
-                      {r.canRetry && r.failureReason
-                        ? `No answer: ${r.failureReason}`
-                        : r.status === "failed"
-                          ? `${(r.failureReason ?? "unknown").replace(/_/g, " ")}. The credit is back; refund it again.`
-                          : ""}
-                    </TableCell>
-                    <TableCell>{r.canRetry && <ActionButton action={retryRefund.bind(null, r.id)} label="Retry refund" pendingLabel="Retrying…" size="sm" />}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
-        </CardContent>
-      </Card>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </Section>
 
       <Tabs defaultValue="timeline">
         <TabsList>
-          <TabsTrigger value="timeline">Timeline</TabsTrigger>
-          <TabsTrigger value="statement">Statement</TabsTrigger>
-          <TabsTrigger value="documents">Documents</TabsTrigger>
+          <TabsTrigger value="timeline">
+            <GitCommitVertical />
+            Timeline
+          </TabsTrigger>
+          <TabsTrigger value="statement">
+            <ScrollText />
+            Statement
+          </TabsTrigger>
+          <TabsTrigger value="documents">
+            <FileText />
+            Documents
+          </TabsTrigger>
         </TabsList>
         <TabsContent value="timeline">
           <PolicyTimeline timeline={ws.timeline} />
@@ -351,11 +399,11 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
         </TabsContent>
         <TabsContent value="documents" className="space-y-3">
           <div className="flex items-center justify-between gap-4">
-            <p className="text-sm text-muted-foreground">Each document is rendered once and emailed to the Mailtrap sandbox; Check emails reads the sandbox back.</p>
+            <p className="text-sm text-ink-muted">Each document is rendered once and emailed to the Mailtrap sandbox; Check emails reads the sandbox back.</p>
             <ActionButton action={checkEmails.bind(null, policy.id)} label="Check emails" pendingLabel="Checking…" size="sm" />
           </div>
           {ws.documents.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No documents yet.</p>
+            <EmptyState icon={<FileText />}>No documents yet.</EmptyState>
           ) : (
             <Table>
               <TableHeader>
@@ -374,17 +422,18 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
                 {ws.documents.map((d) => (
                   <TableRow key={d.id}>
                     <TableCell>
-                      <a href={`/api/documents/${d.id}`} target="_blank" rel="noreferrer" className="font-mono underline underline-offset-4">
+                      <a href={`/api/documents/${d.id}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 font-mono text-xs font-medium text-brand hover:underline">
+                        <FileText className="size-3.5" strokeWidth={1.75} />
                         {d.displayId}
                       </a>
                     </TableCell>
                     <TableCell>{DOCUMENT_KIND[d.kind]}</TableCell>
-                    <TableCell className="font-mono">{d.transactionDisplayId}</TableCell>
-                    <TableCell className="text-sm text-muted-foreground">{formatMoment(d.createdAt)}</TableCell>
-                    <TableCell className="text-sm">{d.email?.toEmail ?? "Not emailed"}</TableCell>
+                    <TableCell className="font-mono text-xs">{d.transactionDisplayId}</TableCell>
+                    <TableCell className="text-ink-muted">{formatMoment(d.createdAt)}</TableCell>
+                    <TableCell>{d.email?.toEmail ?? "Not emailed"}</TableCell>
                     <TableCell>{d.email && <StatusBadge status={d.email.status} />}</TableCell>
-                    <TableCell className="max-w-xs text-sm whitespace-normal text-muted-foreground">
-                      {d.email?.status === "failed" ? d.email.error : <span className="font-mono">{d.email?.mailtrapMessageId}</span>}
+                    <TableCell className="max-w-xs whitespace-normal text-ink-muted">
+                      {d.email?.status === "failed" ? d.email.error : <span className="font-mono text-xs">{d.email?.mailtrapMessageId}</span>}
                     </TableCell>
                     <TableCell>{d.email?.status === "failed" && <ActionButton action={resendEmail.bind(null, d.email.id)} label="Resend" pendingLabel="Sending…" size="sm" />}</TableCell>
                   </TableRow>

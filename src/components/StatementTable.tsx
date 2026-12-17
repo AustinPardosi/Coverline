@@ -1,13 +1,18 @@
-import { Money } from "@/components/Money";
+import { ScrollText } from "lucide-react";
+import { Money, balanceTone } from "@/components/Money";
+import { EmptyState } from "@/components/Section";
 import { TraceDrawer } from "@/components/TraceDrawer";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatDate, formatMoment } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import type { PolicyWorkspace } from "@/server/services/policyService";
 import type { Trace } from "@/server/services/traceService";
 
 /** Every ledger line in posting order with its running balance. Reversed lines stay, struck through. Click a line to trace it. */
 export function StatementTable({ rows, traces }: { rows: PolicyWorkspace["statement"]; traces: Trace[] }) {
-  if (rows.length === 0) return <p className="py-6 text-sm text-muted-foreground">No ledger lines yet.</p>;
+  if (rows.length === 0) return <EmptyState icon={<ScrollText />}>No ledger lines yet.</EmptyState>;
+  const closing = rows[rows.length - 1].balanceCents;
+  const tone = balanceTone(closing);
   return (
     <Table>
       <TableHeader>
@@ -24,20 +29,26 @@ export function StatementTable({ rows, traces }: { rows: PolicyWorkspace["statem
         {rows.map((r, i) => {
           const reversed = r.reversedByDisplayId !== null;
           return (
-            <TableRow key={r.id} className={reversed ? "text-muted-foreground" : undefined}>
+            <TableRow key={r.id} className={reversed ? "text-ink-muted" : undefined}>
               <TableCell className="font-mono text-xs">{r.displayId}</TableCell>
               <TableCell>{formatDate(r.effectiveDate)}</TableCell>
-              <TableCell className="text-muted-foreground">{formatMoment(r.postedAt)}</TableCell>
+              <TableCell className="text-ink-muted">{formatMoment(r.postedAt)}</TableCell>
               <TableCell className="whitespace-normal">
-                <TraceDrawer trace={traces[i]} className={reversed ? "line-through" : undefined}>
+                <TraceDrawer
+                  trace={traces[i]}
+                  className={cn(
+                    "font-medium underline decoration-line-strong/60 decoration-dotted underline-offset-4 hover:text-brand hover:decoration-brand",
+                    reversed && "font-normal no-underline line-through decoration-line-strong decoration-solid",
+                  )}
+                >
                   {r.description}
                 </TraceDrawer>
-                <div className="text-xs text-muted-foreground">
-                  {[r.transactionDisplayId, reversed && `reversed by ${r.reversedByDisplayId}`].filter(Boolean).join(" · ")}
+                <div className="mt-0.5 font-mono text-xs text-ink-muted">
+                  {[r.transactionDisplayId, reversed && `Reversed by ${r.reversedByDisplayId}`].filter(Boolean).join(" · ")}
                 </div>
               </TableCell>
               <TableCell className="text-right">
-                <Money cents={r.amountCents} signed className={reversed ? "line-through" : undefined} />
+                <Money cents={r.amountCents} signed className={reversed ? "line-through decoration-line-strong" : undefined} />
               </TableCell>
               <TableCell className="text-right">
                 <Money cents={r.balanceCents} />
@@ -46,6 +57,16 @@ export function StatementTable({ rows, traces }: { rows: PolicyWorkspace["statem
           );
         })}
       </TableBody>
+      <TableFooter>
+        <TableRow className="hover:bg-transparent">
+          <TableCell colSpan={5} className={cn("text-right text-sm", tone.className)}>
+            {tone.label}
+          </TableCell>
+          <TableCell className="text-right">
+            <Money cents={Math.abs(closing)} className={tone.className} />
+          </TableCell>
+        </TableRow>
+      </TableFooter>
     </Table>
   );
 }

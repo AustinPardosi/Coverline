@@ -12,7 +12,7 @@ export function ReplayButton({ eventId }: { eventId: string }) {
         {pending ? "Replaying…" : "Replay"}
       </Button>
       {state && (
-        <span role="status" className={state.ok ? "text-xs text-muted-foreground" : "text-xs text-destructive"}>
+        <span role="status" className={state.ok ? "text-xs text-ink-muted" : "text-xs text-status-failed"}>
           {state.ok ? state.data.message : state.error.message}
         </span>
       )}

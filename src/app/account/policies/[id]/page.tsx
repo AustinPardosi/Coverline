@@ -1,7 +1,11 @@
+import { ChevronRight, CreditCard, Download, FileText, Landmark, ScrollText } from "lucide-react";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AmountDue } from "@/components/AmountDue";
+import { CoverageTerm } from "@/components/CoverageTerm";
 import { ExplainBill } from "@/components/ExplainBill";
 import { Money } from "@/components/Money";
+import { EmptyState, Section } from "@/components/Section";
 import { StatusBadge } from "@/components/StatusBadge";
 import { TraceDrawer } from "@/components/TraceDrawer";
 import { DOCUMENT_KIND, formatDate, formatMoment, WHAT_HAPPENED } from "@/lib/format";
@@ -23,110 +27,129 @@ export default async function Page({ params }: PageProps<"/account/policies/[id]
   if (!ws || ws.customer.id !== session.customerId) notFound();
   const { policy, payments, documents } = ws;
   const lines = traceStatement(ws, "policyholder");
+  const live = ws.coverages.filter((c) => !c.supersededBy);
 
   return (
-    <div className="space-y-6">
-      <header className="space-y-1">
-        <div className="flex items-center gap-3">
-          <h1 className="font-mono text-xl font-semibold">{policy.policyNumber}</h1>
-          <StatusBadge status={policy.status} label={policy.cancelEffectiveDate ? `Cancelled · effective ${formatDate(policy.cancelEffectiveDate)}` : undefined} />
-        </div>
-        <p className="text-sm text-muted-foreground">
-          Covers {formatDate(policy.termStart)} to {formatDate(policy.termEnd)}
-        </p>
-      </header>
+    <div className="space-y-8">
+      <div className="space-y-3">
+        <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-sm text-ink-muted">
+          <Link href="/account" className="hover:text-ink">
+            My policies
+          </Link>
+          <ChevronRight className="size-3.5" />
+          <span className="font-mono text-xs text-ink">{policy.policyNumber}</span>
+        </nav>
+        <header className="space-y-2">
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="text-display">Startup Liability</h1>
+            <StatusBadge status={policy.status} label={policy.cancelEffectiveDate ? `Cancelled · effective ${formatDate(policy.cancelEffectiveDate)}` : undefined} />
+          </div>
+          <p className="text-sm text-ink-muted">
+            Policy <span className="font-mono text-ink">{policy.policyNumber}</span> · covers {formatDate(policy.termStart)} to {formatDate(policy.termEnd)}
+          </p>
+        </header>
+      </div>
 
-      <section className="rounded-lg border p-5">
+      <section className="rounded-md border border-line bg-surface p-5">
         <AmountDue policyId={policy.id} balanceCents={ws.balanceCents} payableNowCents={ws.payableNowCents} pendingPayments={payments.filter((p) => p.status === "pending")} />
       </section>
 
-      <section className="space-y-2">
-        <h2 className="font-medium">Coverage</h2>
-        <ul className="space-y-1 rounded-lg border p-3 text-sm">
+      <Section title="Coverage">
+        <ul className="space-y-1 text-sm">
           {coverageInWords(ws.coverages).map((line) => (
             <li key={line}>{line}</li>
           ))}
         </ul>
-      </section>
+        {live.length > 0 && <CoverageTerm termStart={policy.termStart} termEnd={policy.termEnd} coverages={live} cancelled={policy.status === "cancelled"} />}
+      </Section>
 
-      <section className="space-y-2">
-        <h2 className="font-medium">History</h2>
-        <ol className="divide-y rounded-lg border text-sm">
-          {ws.timeline.map((t) => (
-            <li key={t.id} className="space-y-0.5 p-3">
-              <div className="flex flex-wrap items-baseline gap-x-3">
-                <span className="font-medium">{WHAT_HAPPENED[t.type]}</span>
-                <span className="text-muted-foreground">
-                  Effective {formatDate(t.effectiveDate)} · recorded {recordedOn(t.recordedAt)}
-                </span>
+      <Section title="History">
+        <ol className="space-y-0 rounded-md border border-line bg-surface p-5">
+          {ws.timeline.map((t, i) => (
+            <li key={t.id} className="relative flex gap-4 pb-5 last:pb-0">
+              {i < ws.timeline.length - 1 && <span aria-hidden className="absolute top-4 bottom-0 left-[5px] w-px bg-line" />}
+              <span aria-hidden className="relative mt-1.5 size-[11px] shrink-0 rounded-full border-2 border-brand bg-surface" />
+              <div className="space-y-0.5 text-sm">
+                <p className="font-medium">{WHAT_HAPPENED[t.type]}</p>
+                <p className="text-ink-muted">
+                  Effective <span className="text-ink">{formatDate(t.effectiveDate)}</span> · recorded {recordedOn(t.recordedAt)}
+                </p>
+                {t.reason && <p className="text-ink-muted">{t.reason}</p>}
               </div>
-              {t.reason && <p className="text-muted-foreground">{t.reason}</p>}
             </li>
           ))}
         </ol>
-      </section>
+      </Section>
 
-      <section className="space-y-2">
-        <h2 className="font-medium">Statement</h2>
+      <Section title="Statement">
         {lines.length > 0 && getAi() !== null && <ExplainBill policyId={policy.id} />}
         {lines.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Nothing on your statement yet.</p>
+          <EmptyState icon={<ScrollText />}>Nothing on your statement yet.</EmptyState>
         ) : (
-          <ul className="divide-y rounded-lg border text-sm">
+          <ul className="divide-y divide-line rounded-md border border-line bg-surface text-sm">
             {lines.map((t, i) => (
-              <li key={t.lineId} className="flex flex-wrap items-center gap-x-3 gap-y-1 p-3">
-                <span className="w-36 text-muted-foreground">
+              <li key={t.lineId} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3">
+                <span className="w-32">
                   <span className="block">{formatDate(ws.statement[i].effectiveDate)}</span>
-                  <span className="block text-xs">recorded {recordedOn(ws.statement[i].postedAt)}</span>
+                  <span className="block text-xs text-ink-muted">recorded {recordedOn(ws.statement[i].postedAt)}</span>
                 </span>
-                <span>{t.title}</span>
-                <Money cents={t.amountCents} signed className="ml-auto" />
-                <TraceDrawer trace={t} className="text-muted-foreground underline underline-offset-4">
+                <span className="min-w-0 flex-1">{t.title}</span>
+                <Money cents={t.amountCents} signed />
+                <TraceDrawer trace={t} className="w-32 text-right text-sm text-brand hover:underline">
                   Why this amount?
                 </TraceDrawer>
               </li>
             ))}
           </ul>
         )}
-      </section>
+      </Section>
 
-      <section className="space-y-2">
-        <h2 className="font-medium">Payments</h2>
+      <Section title="Payments">
         {payments.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No payments yet.</p>
+          <EmptyState icon={<CreditCard />}>No payments yet.</EmptyState>
         ) : (
-          <ul className="divide-y rounded-lg border text-sm">
+          <ul className="divide-y divide-line rounded-md border border-line bg-surface text-sm">
             {payments.map((p) => (
-              <li key={p.id} className="flex flex-wrap items-center gap-3 p-3">
-                <span className="text-muted-foreground">{formatMoment(p.createdAt)}</span>
-                <span>{p.method === "us_bank_account" ? "Bank payment" : "Card payment"}</span>
+              <li key={p.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
+                <span className="flex size-8 items-center justify-center rounded-md bg-paper text-ink-muted">
+                  {p.method === "us_bank_account" ? <Landmark className="size-4" strokeWidth={1.75} /> : <CreditCard className="size-4" strokeWidth={1.75} />}
+                </span>
+                <span>
+                  <span className="block font-medium">{p.method === "us_bank_account" ? "Bank payment" : "Card payment"}</span>
+                  <span className="block text-xs text-ink-muted">{formatMoment(p.createdAt)}</span>
+                </span>
                 <StatusBadge status={p.status} label={PAYMENT_STATUS[p.status]} />
-                {p.failureMessage && <span className="text-muted-foreground">{p.failureMessage}</span>}
+                {p.failureMessage && <span className="text-ink-muted">{p.failureMessage}</span>}
                 <Money cents={p.amountCents} className="ml-auto" />
               </li>
             ))}
           </ul>
         )}
-      </section>
+      </Section>
 
-      <section className="space-y-2">
-        <h2 className="font-medium">Documents</h2>
+      <Section title="Documents">
         {documents.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No documents yet.</p>
+          <EmptyState icon={<FileText />}>No documents yet.</EmptyState>
         ) : (
-          <ul className="divide-y rounded-lg border text-sm">
+          <ul className="divide-y divide-line rounded-md border border-line bg-surface text-sm">
             {documents.map((d) => (
-              <li key={d.id} className="flex flex-wrap items-center gap-3 p-3">
-                <span>{DOCUMENT_KIND[d.kind]}</span>
-                <span className="text-muted-foreground">{formatMoment(d.createdAt)}</span>
-                <a href={`/api/documents/${d.id}`} target="_blank" rel="noreferrer" className="ml-auto underline underline-offset-4">
+              <li key={d.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
+                <span className="flex size-8 items-center justify-center rounded-md bg-paper text-ink-muted">
+                  <FileText className="size-4" strokeWidth={1.75} />
+                </span>
+                <span>
+                  <span className="block font-medium">{DOCUMENT_KIND[d.kind]}</span>
+                  <span className="block text-xs text-ink-muted">{formatMoment(d.createdAt)}</span>
+                </span>
+                <a href={`/api/documents/${d.id}`} target="_blank" rel="noreferrer" className="ml-auto inline-flex items-center gap-1.5 font-medium text-brand hover:underline">
+                  <Download className="size-4" strokeWidth={1.75} />
                   Download PDF
                 </a>
               </li>
             ))}
           </ul>
         )}
-      </section>
+      </Section>
     </div>
   );
 }

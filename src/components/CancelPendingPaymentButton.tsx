@@ -9,7 +9,7 @@ export function CancelPendingPaymentButton({ paymentId }: { paymentId: string })
   return (
     <form action={action} className="flex items-center justify-end gap-2">
       {state && !state.ok && (
-        <span role="alert" className="text-xs text-destructive">
+        <span role="alert" className="text-xs text-status-failed">
           {state.error.message}
         </span>
       )}

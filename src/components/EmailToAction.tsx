@@ -1,5 +1,6 @@
 "use client";
 
+import { Sparkles } from "lucide-react";
 import { useActionState, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { suggestFromNote } from "@/server/actions/aiActions";
@@ -9,26 +10,34 @@ export function EmailToAction({ policyId }: { policyId: string }) {
   const [note, setNote] = useState("");
   const [state, action, pending] = useActionState(suggestFromNote.bind(null, policyId), null);
   return (
-    <form action={action} className="space-y-2 rounded-lg border p-4">
-      <label className="block space-y-1 text-sm">
-        <span className="font-medium">Email to action</span>
-        <span className="block text-muted-foreground">Paste the customer&apos;s note. AI fills in the matching dialog; you still preview and confirm.</span>
+    <form action={action} className="rounded-md border border-line bg-surface">
+      <label className="block space-y-3 p-4">
+        <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span className="flex items-center gap-2 font-medium">
+            <span className="flex size-6 items-center justify-center rounded-sm bg-brand-tint text-brand">
+              <Sparkles className="size-3.5" strokeWidth={1.75} />
+            </span>
+            Email to action
+          </span>
+          <span className="text-sm text-ink-muted">Paste the customer&apos;s note. AI fills in the matching dialog; you still preview and confirm.</span>
+        </span>
         <textarea
           name="note"
-          rows={3}
+          rows={2}
           required
           value={note}
           onChange={(e) => setNote(e.target.value)}
           placeholder="Acme confirmed Cyber actually started on Feb 22, see signed application"
-          className="w-full rounded-md border bg-background p-2"
+          className="block w-full resize-y rounded-sm border border-line-strong bg-surface px-3 py-2 text-sm placeholder:text-ink-muted/70"
         />
       </label>
-      <div className="flex flex-wrap items-center gap-3">
-        <Button type="submit" variant="outline" disabled={pending}>
+      <div className="flex flex-wrap items-center gap-3 border-t border-line bg-paper/50 px-4 py-2.5">
+        <Button type="submit" variant="secondary" size="sm" disabled={pending}>
+          <Sparkles />
           {pending ? "Reading the note…" : "Suggest action"}
         </Button>
         {state && !state.ok && (
-          <p role="alert" className={state.error.code === "unclear" ? "text-sm text-muted-foreground" : "text-sm text-destructive"}>
+          <p role="alert" className={state.error.code === "unclear" ? "text-sm text-ink-muted" : "text-sm text-status-failed"}>
             {state.error.message}
           </p>
         )}

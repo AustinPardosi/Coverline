@@ -1,19 +1,22 @@
 "use client";
 
+import { CircleAlert, X } from "lucide-react";
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { MoneyPreview } from "@/components/MoneyPreview";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import type { ActionResult } from "@/server/actions/result";
 import type { MoneyPreview as Preview } from "@/server/services/policyService";
 
 type Props = {
-  trigger: string;
+  trigger: ReactNode;
   title: string;
   confirmLabel: string;
   children: ReactNode; // the form's fields
   preview: (formData: FormData) => Promise<ActionResult<Preview>>;
   confirm: (formData: FormData) => Promise<ActionResult<unknown>>; // receives expectedNetCents (and expectedRefundCents) too
   defaultOpen?: boolean; // opened by an AI suggestion, fields pre-filled
+  danger?: boolean; // cancelling: the trigger and Confirm read as destructive
 };
 
 /**
@@ -21,7 +24,7 @@ type Props = {
  * Editing a field that changes money drops the preview, so what is confirmed is always what was shown. The reason does not change
  * money, so it can be typed after Preview; every field (reason included) must be valid before Preview and Confirm.
  */
-export function MoneyDialog({ trigger, title, confirmLabel, children, preview, confirm, defaultOpen = false }: Props) {
+export function MoneyDialog({ trigger, title, confirmLabel, children, preview, confirm, defaultOpen = false, danger = false }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const form = useRef<HTMLFormElement>(null);
   const [shown, setShown] = useState<Preview | null>(null);
@@ -65,34 +68,45 @@ export function MoneyDialog({ trigger, title, confirmLabel, children, preview, c
 
   return (
     <>
-      <Button variant="outline" onClick={() => dialog.current!.showModal()}>
+      <Button variant="outline" onClick={() => dialog.current!.showModal()} className={cn(danger && "text-status-failed hover:text-status-failed")}>
         {trigger}
       </Button>
-      <dialog ref={dialog} onClose={reset} className="m-auto w-full max-w-lg rounded-lg border bg-background p-0 text-foreground shadow-lg backdrop:bg-black/40">
-        <form ref={form} onChange={(e) => (e.nativeEvent.target as HTMLInputElement).name !== "reason" && setShown(null)} onSubmit={(e) => e.preventDefault()} className="space-y-4 p-6">
-          <h2 className="text-lg font-semibold">{title}</h2>
-          <fieldset disabled={pending} className="space-y-4">
-            {children}
-          </fieldset>
-          {shown && <MoneyPreview preview={shown} />}
-          {error && (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          )}
-          <div className="flex justify-end gap-2">
-            <Button type="button" variant="ghost" onClick={() => dialog.current!.close()}>
-              Close
+      <dialog ref={dialog} onClose={reset} className="m-auto w-full max-w-lg rounded-md border border-line bg-surface p-0 text-ink shadow-overlay">
+        <form ref={form} onChange={(e) => (e.nativeEvent.target as HTMLInputElement).name !== "reason" && setShown(null)} onSubmit={(e) => e.preventDefault()}>
+          <div className="flex items-center justify-between gap-4 border-b border-line px-6 py-4">
+            <h2 className="text-heading">{title}</h2>
+            <Button type="button" variant="ghost" size="icon-sm" aria-label="Close" onClick={() => dialog.current!.close()}>
+              <X />
             </Button>
-            {shown ? (
-              <Button type="button" disabled={pending} onClick={() => run("confirm")}>
-                {pending && step === "confirm" ? "Posting…" : confirmLabel}
-              </Button>
-            ) : (
-              <Button type="button" variant="outline" disabled={pending} onClick={() => run("preview")}>
-                {pending && step === "preview" ? "Previewing…" : "Preview"}
-              </Button>
+          </div>
+          <div className="space-y-5 px-6 py-5">
+            <fieldset disabled={pending} className="space-y-4">
+              {children}
+            </fieldset>
+            {shown && <MoneyPreview preview={shown} />}
+            {error && (
+              <p role="alert" className="flex items-start gap-2 rounded-md border border-status-failed/30 bg-status-failed/5 px-3 py-2 text-sm text-status-failed">
+                <CircleAlert className="mt-0.5 size-4 shrink-0" strokeWidth={1.75} />
+                {error}
+              </p>
             )}
+          </div>
+          <div className="flex items-center justify-between gap-3 border-t border-line bg-paper/60 px-6 py-3">
+            <p className="text-xs text-ink-muted">{shown ? "Check every line, then confirm." : "Preview writes nothing."}</p>
+            <div className="flex gap-2">
+              <Button type="button" variant="ghost" onClick={() => dialog.current!.close()}>
+                Close
+              </Button>
+              {shown ? (
+                <Button type="button" variant={danger ? "destructive" : "default"} disabled={pending} onClick={() => run("confirm")}>
+                  {pending && step === "confirm" ? "Posting…" : confirmLabel}
+                </Button>
+              ) : (
+                <Button type="button" disabled={pending} onClick={() => run("preview")}>
+                  {pending && step === "preview" ? "Previewing…" : "Preview"}
+                </Button>
+              )}
+            </div>
           </div>
         </form>
       </dialog>

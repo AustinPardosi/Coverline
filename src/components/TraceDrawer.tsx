@@ -1,13 +1,14 @@
 "use client";
 
+import { ArrowRight, X } from "lucide-react";
 import { useRef, type ReactNode } from "react";
-import { Money } from "@/components/Money";
+import { Money, balanceTone } from "@/components/Money";
 import { Button } from "@/components/ui/button";
 import { formatMoney } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { Trace } from "@/server/services/traceService";
 
-const inWords = (cents: number) => (cents < 0 ? `Credit ${formatMoney(-cents)}` : `Amount due ${formatMoney(cents)}`);
+const inWords = (cents: number) => (cents === 0 ? "Paid up" : `${balanceTone(cents).label} ${formatMoney(Math.abs(cents))}`);
 
 /** One statement line explained: the broker's trace drawer, or the policyholder's "Why this amount?". */
 export function TraceDrawer({ trace, children, className }: { trace: Trace; children: ReactNode; className?: string }) {
@@ -16,55 +17,60 @@ export function TraceDrawer({ trace, children, className }: { trace: Trace; chil
 
   return (
     <>
-      <button type="button" onClick={() => dialog.current!.showModal()} className={cn("cursor-pointer text-left hover:underline", className)}>
+      <button type="button" onClick={() => dialog.current!.showModal()} className={cn("cursor-pointer text-left", className)}>
         {children}
       </button>
       <dialog
         ref={dialog}
         onClick={(e) => e.target === dialog.current && dialog.current.close()} // a click on the backdrop closes it
-        className="fixed inset-y-0 right-0 left-auto m-0 h-full max-h-none w-full max-w-md overflow-y-auto border-l bg-background p-0 text-foreground shadow-lg backdrop:bg-black/40"
+        className="fixed inset-y-0 right-0 left-auto m-0 h-full max-h-none w-full max-w-md overflow-y-auto border-l border-line bg-surface p-0 text-ink shadow-overlay"
       >
-        <div className="space-y-5 p-6">
-          <header className="space-y-1">
-            <p className="text-sm text-muted-foreground">{broker ? `${trace.displayId} · Trace` : "Why this amount?"}</p>
-            <h2 className="text-lg font-semibold">{trace.title}</h2>
-            <Money cents={trace.amountCents} signed className="text-2xl font-semibold" />
-          </header>
+        <div className="flex items-start justify-between gap-4 border-b border-line px-6 py-4">
+          <div className="space-y-1">
+            <p className={cn("text-xs text-ink-muted", broker && "font-mono")}>{broker ? `${trace.displayId} · Trace` : "Why this amount?"}</p>
+            <h2 className="text-heading">{trace.title}</h2>
+          </div>
+          <Button type="button" variant="ghost" size="icon-sm" aria-label="Close" onClick={() => dialog.current!.close()}>
+            <X />
+          </Button>
+        </div>
 
-          <p>{trace.sentence}</p>
+        <div className="space-y-6 p-6">
+          <Money cents={trace.amountCents} signed className="block text-amount" />
 
-          {trace.formula && <p className="rounded-md bg-muted px-3 py-2 font-mono text-sm tabular-nums">{trace.formula}</p>}
+          <p className="text-sm leading-relaxed">{trace.sentence}</p>
+
+          {trace.formula && (
+            <div className="space-y-1.5">
+              <p className="text-label text-ink-muted">How it was worked out</p>
+              <p className="rounded-md border border-line bg-paper px-3 py-2.5 font-mono text-sm tabular-nums">{trace.formula}</p>
+            </div>
+          )}
 
           {trace.facts.length > 0 && (
-            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
+            <dl className="divide-y divide-line rounded-md border border-line text-sm">
               {trace.facts.map((f) => (
-                <div key={f.label} className="contents">
-                  <dt className="text-muted-foreground">{f.label}</dt>
-                  <dd className={cn("break-words", (f.label === "Stripe" || f.label === "Mailtrap") && "font-mono")}>{f.value}</dd>
+                <div key={f.label} className="grid grid-cols-[6.5rem_1fr] gap-3 px-3 py-2">
+                  <dt className="text-ink-muted">{f.label}</dt>
+                  <dd className={cn("min-w-0 break-words", (f.label === "Stripe" || f.label === "Mailtrap") && "font-mono text-xs leading-5")}>{f.value}</dd>
                 </div>
               ))}
             </dl>
           )}
 
-          <div className="rounded-md border p-3 text-sm">
-            <p className="text-muted-foreground">Balance</p>
-            <p className="tabular-nums">
-              {broker ? (
-                <>
-                  Before <Money cents={trace.balanceBeforeCents} /> → after <Money cents={trace.balanceAfterCents} />
-                </>
-              ) : (
-                <>
-                  Before: {inWords(trace.balanceBeforeCents)}. After: {inWords(trace.balanceAfterCents)}.
-                </>
-              )}
-            </p>
-          </div>
-
-          <div className="flex justify-end">
-            <Button type="button" variant="ghost" onClick={() => dialog.current!.close()}>
-              Close
-            </Button>
+          <div className="space-y-1.5">
+            <p className="text-label text-ink-muted">Balance</p>
+            {broker ? (
+              <p className="flex items-center gap-3 rounded-md border border-line px-3 py-2.5 text-sm">
+                <Money cents={trace.balanceBeforeCents} />
+                <ArrowRight className="size-4 text-ink-muted" strokeWidth={1.75} />
+                <Money cents={trace.balanceAfterCents} className="text-base" />
+              </p>
+            ) : (
+              <p className="rounded-md border border-line px-3 py-2.5 text-sm">
+                Before: {inWords(trace.balanceBeforeCents)}. After: {inWords(trace.balanceAfterCents)}.
+              </p>
+            )}
           </div>
         </div>
       </dialog>

@@ -1,3 +1,4 @@
+import { Activity, FilePlus2, Files } from "lucide-react";
 import { AppHeader } from "@/components/AppHeader";
 import { requireRole } from "@/server/auth/guards";
 
@@ -9,12 +10,12 @@ export default async function BrokerLayout({ children }: LayoutProps<"/broker">)
         name={session.name}
         role="Broker"
         links={[
-          { href: "/broker", label: "Policies" },
-          { href: "/broker/customers/new", label: "New policy" },
-          { href: "/broker/integrations", label: "Integration log" },
+          { href: "/broker", label: "Policies", icon: <Files /> },
+          { href: "/broker/customers/new", label: "New policy", icon: <FilePlus2 /> },
+          { href: "/broker/integrations", label: "Integration log", icon: <Activity /> },
         ]}
       />
-      <main className="mx-auto w-full max-w-6xl flex-1 p-6">{children}</main>
+      <main className="mx-auto w-full max-w-6xl flex-1 px-6 py-8">{children}</main>
     </>
   );
 }

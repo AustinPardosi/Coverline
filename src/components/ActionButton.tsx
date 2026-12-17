@@ -15,12 +15,12 @@ export function ActionButton({ action, label, pendingLabel, size = "default" }: 
         {pending ? pendingLabel : label}
       </Button>
       {state && !state.ok && (
-        <span role="alert" className="text-xs text-destructive">
+        <span role="alert" className="text-xs text-status-failed">
           {state.error.message}
         </span>
       )}
       {state?.ok && typeof state.data === "string" && (
-        <span role="status" className="text-xs text-muted-foreground">
+        <span role="status" className="text-xs text-ink-muted">
           {state.data}
         </span>
       )}

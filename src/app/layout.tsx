@@ -1,15 +1,23 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
+// IBM Plex from the design system's own files: Sans 400/500/600, Mono 400/500.
+const plexSans = localFont({
+  src: [
+    { path: "../../design-system/fonts/IBMPlexSans-Regular.woff2", weight: "400" },
+    { path: "../../design-system/fonts/IBMPlexSans-Medium.woff2", weight: "500" },
+    { path: "../../design-system/fonts/IBMPlexSans-SemiBold.woff2", weight: "600" },
+  ],
+  variable: "--font-plex-sans",
 });
 
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
+const plexMono = localFont({
+  src: [
+    { path: "../../design-system/fonts/IBMPlexMono-Regular.woff2", weight: "400" },
+    { path: "../../design-system/fonts/IBMPlexMono-Medium.woff2", weight: "500" },
+  ],
+  variable: "--font-plex-mono",
 });
 
 export const metadata: Metadata = {
@@ -19,11 +27,8 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html
-      lang="en"
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
-    >
-      <body className="min-h-full flex flex-col">{children}</body>
+    <html lang="en" className={`${plexSans.variable} ${plexMono.variable} h-full antialiased`}>
+      <body className="flex min-h-full flex-col">{children}</body>
     </html>
   );
 }

@@ -1,6 +1,8 @@
+import { ArrowDownLeft, ArrowUpRight, Inbox } from "lucide-react";
 import Link from "next/link";
 import { z } from "zod";
 import { ReplayButton } from "@/components/ReplayButton";
+import { EmptyState } from "@/components/Section";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -28,17 +30,17 @@ export default async function Page({ searchParams }: PageProps<"/broker/integrat
   ] as const;
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       <div className="space-y-1">
-        <h1 className="text-xl font-semibold">Integration log</h1>
-        <p className="text-sm text-muted-foreground">Every Stripe event Coverline received and every call it made, newest first.</p>
+        <h1 className="text-display">Integration log</h1>
+        <p className="text-sm text-ink-muted">Every Stripe event Coverline received and every call it made, newest first.</p>
       </div>
 
-      <form className="flex flex-wrap items-end gap-3">
+      <form className="flex flex-wrap items-end gap-3 rounded-md border border-line bg-surface p-3">
         {selects.map(({ name, values }) => (
-          <label key={name} className="space-y-1 text-sm">
-            <span className="block text-muted-foreground">{words(name)}</span>
-            <select name={name} defaultValue={filter[name] ?? ""} className="h-9 rounded-md border bg-background px-2">
+          <label key={name} className="space-y-1.5">
+            <span className="block text-label text-ink-muted">{words(name)}</span>
+            <select name={name} defaultValue={filter[name] ?? ""} className="h-9 min-w-36 rounded-sm border border-line-strong bg-surface px-2.5 text-sm">
               <option value="">All</option>
               {values.map((v) => (
                 <option key={v} value={v}>
@@ -52,14 +54,14 @@ export default async function Page({ searchParams }: PageProps<"/broker/integrat
           Filter
         </Button>
         {filtered && (
-          <Link href="/broker/integrations" className="text-sm underline">
-            Clear
-          </Link>
+          <Button asChild variant="ghost">
+            <Link href="/broker/integrations">Clear</Link>
+          </Button>
         )}
       </form>
 
       {events.length === 0 ? (
-        <p className="rounded-lg border p-6 text-sm text-muted-foreground">{filtered ? "No events match these filters." : "No integration events yet."}</p>
+        <EmptyState icon={<Inbox />}>{filtered ? "No events match these filters." : "No integration events yet."}</EmptyState>
       ) : (
         <Table>
           <TableHeader>
@@ -77,31 +79,36 @@ export default async function Page({ searchParams }: PageProps<"/broker/integrat
           <TableBody>
             {events.map((e) => (
               <TableRow key={e.id} className="align-top">
-                <TableCell className="text-sm text-muted-foreground">{formatMoment(e.lastReceivedAt)}</TableCell>
-                <TableCell>{words(e.provider)}</TableCell>
-                <TableCell>{words(e.direction)}</TableCell>
+                <TableCell className="text-ink-muted">{formatMoment(e.lastReceivedAt)}</TableCell>
+                <TableCell className="font-medium">{words(e.provider)}</TableCell>
+                <TableCell>
+                  <span className="inline-flex items-center gap-1.5 text-ink-muted [&_svg]:size-3.5">
+                    {e.direction === "inbound" ? <ArrowDownLeft /> : <ArrowUpRight />}
+                    {words(e.direction)}
+                  </span>
+                </TableCell>
                 <TableCell className="space-y-1">
                   <div className="font-mono text-xs">{e.type}</div>
                   <details className="text-xs">
-                    <summary className="cursor-pointer text-muted-foreground">JSON</summary>
-                    <pre className="mt-1 max-h-96 max-w-sm overflow-auto rounded bg-muted p-2">{JSON.stringify(e.payload, null, 2)}</pre>
+                    <summary className="cursor-pointer text-brand">JSON</summary>
+                    <pre className="mt-1 max-h-96 max-w-sm overflow-auto rounded-sm border border-line bg-paper p-2 font-mono">{JSON.stringify(e.payload, null, 2)}</pre>
                   </details>
                 </TableCell>
-                <TableCell className="max-w-56 truncate font-mono text-xs" title={e.externalId}>
+                <TableCell className="max-w-56 truncate font-mono text-xs text-ink-muted" title={e.externalId}>
                   {e.externalId}
                 </TableCell>
                 <TableCell className="space-y-1 whitespace-normal">
                   {e.outcome && <StatusBadge status={e.outcome} label={words(e.outcome)} />}
                   {e.deliveryCount > 1 && (
-                    <div className="text-xs whitespace-nowrap text-muted-foreground">
+                    <div className="text-xs whitespace-nowrap text-ink-muted">
                       {e.direction === "inbound" ? `duplicates ignored: ${e.deliveryCount - 1}` : `sent ${e.deliveryCount} times`}
                     </div>
                   )}
-                  {e.error && <div className="max-w-64 text-xs text-destructive">{e.error}</div>}
+                  {e.error && <div className="max-w-64 text-xs text-status-failed">{e.error}</div>}
                 </TableCell>
-                <TableCell className="max-w-48 truncate text-sm">
+                <TableCell className="max-w-48 truncate">
                   {e.link && (
-                    <Link href={`/broker/policies/${e.link.policyId}`} className="underline" title={e.link.label}>
+                    <Link href={`/broker/policies/${e.link.policyId}`} className="text-brand hover:underline" title={e.link.label}>
                       {e.link.label}
                     </Link>
                   )}
