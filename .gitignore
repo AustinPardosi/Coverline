@@ -1,0 +1,22 @@
+# env: only the template is committed
+.env*
+!.env.example
+
+# local tooling
+.neon
+.vercel
+Job-Specification/
+
+# dependencies and build output
+node_modules/
+.next/
+/out/
+/build
+/coverage
+*.tsbuildinfo
+next-env.d.ts
+
+# misc
+.DS_Store
+*.pem
+npm-debug.log*
