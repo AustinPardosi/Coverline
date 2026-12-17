@@ -2,6 +2,7 @@ import { Clock } from "lucide-react";
 import { Money, balanceTone } from "@/components/Money";
 import { PayByBankForm } from "@/components/PayByBankForm";
 import { PayByCardButton } from "@/components/PayByCardButton";
+import { RefreshWhilePending } from "@/components/RefreshWhilePending";
 import { formatMoment, formatMoney } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -29,13 +30,14 @@ export function AmountDue({ policyId, balanceCents, payableNowCents, pendingPaym
       )}
       {pendingPayments.length > 0 && (
         <div aria-label="Payments in progress" className="flex gap-3 rounded-md border border-dashed border-line-strong/60 bg-paper p-3 text-sm">
+          <RefreshWhilePending />
           <Clock className="mt-0.5 size-4 shrink-0 text-ink-muted" strokeWidth={1.75} />
           <div className="space-y-1">
             <p className="font-medium">Payment in progress</p>
             {pendingPayments.map((p) => (
               <p key={p.id} className="text-ink-muted">
                 {formatMoney(p.amountCents)} {p.method === "us_bank_account" ? "by bank" : "by card"}, started {formatMoment(p.createdAt)}. Bank payments can take a few
-                days; until then there is nothing more to pay for it.
+                days; until then there is nothing more to pay for it. This page updates by itself when it clears.
               </p>
             ))}
           </div>
