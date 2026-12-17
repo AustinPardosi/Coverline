@@ -27,7 +27,7 @@ export function PolicyTimeline({ timeline }: { timeline: PolicyWorkspace["timeli
             <TableCell className="space-y-1 whitespace-normal">
               <div className="font-medium">
                 {TRANSACTION_LABEL[t.type]}
-                {t.correctsDisplayId && <span className="font-mono text-xs font-normal text-ink-muted"> · corrects {t.correctsDisplayId}</span>}
+                {t.correctsDisplayId && <span className="font-mono text-xs font-normal whitespace-nowrap text-ink-muted"> · corrects {t.correctsDisplayId}</span>}
               </div>
               {t.reason && <div className="text-xs text-ink-muted">{t.reason}</div>}
               {t.aiSuggested && (

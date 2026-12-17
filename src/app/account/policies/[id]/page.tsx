@@ -1,4 +1,4 @@
-import { ChevronRight, CreditCard, Download, FileText, Landmark, MessageSquare, ScrollText } from "lucide-react";
+import { Check, ChevronRight, CreditCard, Download, FileBadge, FileText, GitCommitVertical, Landmark, MessageSquare, ScrollText } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AmountDue } from "@/components/AmountDue";
@@ -8,9 +8,10 @@ import { CoverageTerm } from "@/components/CoverageTerm";
 import { ExplainBill } from "@/components/ExplainBill";
 import { RequestChangeForm } from "@/components/RequestChangeForm";
 import { balanceTone, Money } from "@/components/Money";
-import { EmptyState, Section } from "@/components/Section";
+import { EmptyState } from "@/components/Section";
 import { StatusBadge } from "@/components/StatusBadge";
 import { TraceDrawer } from "@/components/TraceDrawer";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DOCUMENT_KIND, formatDate, formatMoment, WHAT_HAPPENED } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { requireRole } from "@/server/auth/guards";
@@ -83,178 +84,211 @@ export default async function Page({ params }: PageProps<"/account/policies/[id]
         </header>
       </div>
 
-      <section className="rounded-md border border-line bg-surface p-5">
-        <AmountDue policyId={policy.id} balanceCents={ws.balanceCents} payableNowCents={ws.payableNowCents} pendingPayments={payments.filter((p) => p.status === "pending")} />
-      </section>
-
-      <Section title="Coverage">
-        <ul className="space-y-1 text-sm">
-          {coverageInWords(ws.coverages).map((line) => (
-            <li key={line}>{line}</li>
-          ))}
-        </ul>
-        {live.length > 0 && <CoverageTerm termStart={policy.termStart} termEnd={policy.termEnd} coverages={live} cancelled={policy.status === "cancelled"} />}
-      </Section>
-
-      <Section title="History">
-        <ol className="space-y-0 rounded-md border border-line bg-surface p-5">
-          {ws.timeline.map((t, i) => (
-            <li key={t.id} className="relative flex gap-4 pb-5 last:pb-0">
-              {i < ws.timeline.length - 1 && <span aria-hidden className="absolute top-4 bottom-0 left-[5px] w-px bg-line" />}
-              <span aria-hidden className="relative mt-1.5 size-[11px] shrink-0 rounded-full border-2 border-brand bg-surface" />
-              <div className="space-y-0.5 text-sm">
-                <p className="font-medium">{WHAT_HAPPENED[t.type]}</p>
-                <p className="text-ink-muted">
-                  Effective <span className="text-ink">{formatDate(t.effectiveDate)}</span> · recorded {recordedOn(t.recordedAt)}
-                </p>
-                {t.reason && <p className="text-ink-muted">{t.reason}</p>}
-              </div>
-            </li>
-          ))}
-        </ol>
-      </Section>
-
-      <Section
-        title="Statement"
-        aside={
-          lines.length > 0 && (
-            <a href={`/api/policies/${policy.id}/statement`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-sm font-medium text-brand hover:underline">
-              <Download className="size-4" strokeWidth={1.75} />
-              Download statement (PDF)
-            </a>
-          )
-        }
-      >
-        {lines.length > 0 && getAi() !== null && <ExplainBill policyId={policy.id} />}
-        {lines.length === 0 ? (
-          <EmptyState icon={<ScrollText />}>Nothing on your statement yet.</EmptyState>
-        ) : (
-          <ul className="divide-y divide-line rounded-md border border-line bg-surface text-sm">
-            <li aria-hidden className="hidden gap-x-4 px-4 py-2 text-label text-ink-muted sm:flex">
-              <span className="w-32">Date</span>
-              <span className="flex-1">What happened</span>
-              <span className="w-28 text-right">Amount</span>
-              <span className="w-28 text-right">Balance</span>
-              <span className="w-32" />
-            </li>
-            {lines.map((t, i) => {
-              const row = ws.statement[i];
-              const replaced = row.reversedByDisplayId !== null; // the original charge stays, marked, and is taken back below
-              return (
-                <li key={t.lineId} className={cn("relative flex cursor-pointer flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 hover:bg-paper/60", replaced && "text-ink-muted")}>
-                  <span className="w-32">
-                    <span className="block">{formatDate(row.effectiveDate)}</span>
-                    <span className="block text-xs text-ink-muted">recorded {recordedOn(row.postedAt)}</span>
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className={cn("block", replaced && "line-through decoration-line-strong")}>{t.title}</span>
-                    {replaced && <span className="block text-xs">Replaced by a change below</span>}
-                  </span>
-                  <Money cents={t.amountCents} signed className={cn("w-28 text-right", replaced && "line-through decoration-line-strong")} />
-                  <span className="w-28 text-right">
-                    <span className="sr-only">Balance after this line: </span>
-                    <Money cents={row.balanceCents} />
-                  </span>
-                  <TraceDrawer trace={t} className="w-32 text-right text-sm text-brand after:absolute after:inset-0 hover:underline">
-                    Why this amount?
-                  </TraceDrawer>
+      <div className="space-y-4">
+        {/* The same summary as the policy's card on My policies: what is covered beside what is owed. */}
+        <section className="grid gap-6 rounded-md border border-line bg-surface p-5 md:grid-cols-[1fr_1.2fr]">
+          <div className="space-y-2">
+            <h2 className="text-label text-ink-muted">Your coverage</h2>
+            <ul className="space-y-2 text-sm">
+              {coverageInWords(ws.coverages).map((line) => (
+                <li key={line} className="flex gap-2">
+                  <Check className="mt-0.5 size-4 shrink-0 text-brand" strokeWidth={2} />
+                  {line}
                 </li>
-              );
-            })}
-            <li className={cn("flex items-center justify-end gap-x-4 px-4 py-3 font-medium", closing.className)}>
-              <span>{closing.label}</span>
-              <Money cents={Math.abs(ws.balanceCents)} className="w-28 text-right" />
-              <span className="w-32" />
-            </li>
-          </ul>
-        )}
-      </Section>
+              ))}
+            </ul>
+          </div>
+          <AmountDue policyId={policy.id} balanceCents={ws.balanceCents} payableNowCents={ws.payableNowCents} pendingPayments={payments.filter((p) => p.status === "pending")} />
+        </section>
+        {live.length > 0 && <CoverageTerm termStart={policy.termStart} termEnd={policy.termEnd} coverages={live} cancelled={policy.status === "cancelled"} />}
+      </div>
 
-      <Section title="Payments">
-        {payments.length === 0 ? (
-          <EmptyState icon={<CreditCard />}>No payments yet.</EmptyState>
-        ) : (
-          <ul className="divide-y divide-line rounded-md border border-line bg-surface text-sm">
-            {payments.map((p) => (
-              <li key={p.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
-                <span className="flex size-8 items-center justify-center rounded-md bg-paper text-ink-muted">
-                  {p.method === "us_bank_account" ? <Landmark className="size-4" strokeWidth={1.75} /> : <CreditCard className="size-4" strokeWidth={1.75} />}
-                </span>
-                <span>
-                  <span className="block font-medium">{p.method === "us_bank_account" ? "Bank payment" : "Card payment"}</span>
-                  <span className="block text-xs text-ink-muted">{formatMoment(p.createdAt)}</span>
-                </span>
-                <StatusBadge status={p.status} label={PAYMENT_STATUS[p.status]} />
-                {p.failureMessage && <span className="text-ink-muted">{p.failureMessage}</span>}
-                <Money cents={p.amountCents} className="ml-auto" />
-              </li>
-            ))}
-          </ul>
-        )}
-      </Section>
+      <Tabs defaultValue="statement">
+        <TabsList className="overflow-x-auto">
+          <TabsTrigger value="statement">
+            <ScrollText />
+            Statement
+          </TabsTrigger>
+          <TabsTrigger value="history">
+            <GitCommitVertical />
+            History
+          </TabsTrigger>
+          <TabsTrigger value="payments">
+            <CreditCard />
+            Payments
+          </TabsTrigger>
+          <TabsTrigger value="documents">
+            <FileText />
+            Documents
+          </TabsTrigger>
+          <TabsTrigger value="certificates">
+            <FileBadge />
+            Certificates
+          </TabsTrigger>
+          <TabsTrigger value="requests">
+            <MessageSquare />
+            Ask for a change
+          </TabsTrigger>
+        </TabsList>
 
-      <Section title="Documents">
-        {documents.length === 0 ? (
-          <EmptyState icon={<FileText />}>No documents yet.</EmptyState>
-        ) : (
-          <ul className="divide-y divide-line rounded-md border border-line bg-surface text-sm">
-            {documents.map((d) => (
-              <li key={d.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
-                <span className="flex size-8 items-center justify-center rounded-md bg-paper text-ink-muted">
-                  <FileText className="size-4" strokeWidth={1.75} />
-                </span>
-                <span>
-                  <span className="block font-medium">{DOCUMENT_KIND[d.kind]}</span>
-                  <span className="block text-xs text-ink-muted">{formatMoment(d.createdAt)}</span>
-                </span>
-                <a href={`/api/documents/${d.id}`} target="_blank" rel="noreferrer" className="ml-auto inline-flex items-center gap-1.5 font-medium text-brand hover:underline">
-                  <Download className="size-4" strokeWidth={1.75} />
-                  Download PDF
-                </a>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Section>
-
-      <Section title="Ask for a change">
-        <p className="text-sm text-ink-muted">
-          Adding Cyber, a different start date, other limits, cancelling or anything else: tell your broker here. They make the change, and you see the new
-          amounts here before you pay.
-        </p>
-        <RequestChangeForm policyId={policy.id} />
-        {requests.length === 0 ? (
-          <EmptyState icon={<MessageSquare />}>No requests yet.</EmptyState>
-        ) : (
-          <ul className="divide-y divide-line rounded-md border border-line bg-surface">
-            {requests.map((r) => (
-              <li key={r.id} className="space-y-1 px-4 py-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <StatusBadge status={r.status} label={REQUEST_STATUS[r.status]} />
-                  <span className="text-xs text-ink-muted">
-                    {r.displayId} · sent {recordedOn(r.createdAt)}
-                  </span>
+        <TabsContent value="history">
+          <ol className="space-y-0 rounded-md border border-line bg-surface p-5">
+            {ws.timeline.map((t, i) => (
+              <li key={t.id} className="relative flex gap-4 pb-5 last:pb-0">
+                {i < ws.timeline.length - 1 && <span aria-hidden className="absolute top-4 bottom-0 left-[5px] w-px bg-line" />}
+                <span aria-hidden className="relative mt-1.5 size-[11px] shrink-0 rounded-full border-2 border-brand bg-surface" />
+                <div className="space-y-0.5 text-sm">
+                  <p className="font-medium">{WHAT_HAPPENED[t.type]}</p>
+                  <p className="text-ink-muted">
+                    Effective <span className="text-ink">{formatDate(t.effectiveDate)}</span> · recorded {recordedOn(t.recordedAt)}
+                  </p>
+                  {t.reason && <p className="text-ink-muted">{t.reason}</p>}
                 </div>
-                <p className="text-sm">“{r.message}”</p>
-                {r.status !== "open" && <p className="text-sm text-ink-muted">{answer(r)}</p>}
               </li>
             ))}
-          </ul>
-        )}
-      </Section>
+          </ol>
+        </TabsContent>
 
-      <Section title="Certificates of insurance">
-        <p className="text-sm text-ink-muted">
-          Need proof of insurance for a customer, a landlord or an investor? Make a certificate here. It lists your coverage, and its link lets them check later that the policy
-          still matches it.
-        </p>
-        {policy.status === "active" ? (
-          <CertificateForm policyId={policy.id} />
-        ) : (
-          <p className="text-sm text-ink-muted">This policy is cancelled, so it can&apos;t have a new certificate.</p>
-        )}
-        <CertificateList certificates={certificates} />
-      </Section>
+        <TabsContent value="statement" className="space-y-3">
+          {lines.length > 0 && (
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              {getAi() !== null ? <ExplainBill policyId={policy.id} /> : <span />}
+              <a href={`/api/policies/${policy.id}/statement`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-sm font-medium text-brand hover:underline">
+                <Download className="size-4" strokeWidth={1.75} />
+                Download statement (PDF)
+              </a>
+            </div>
+          )}
+          {lines.length === 0 ? (
+            <EmptyState icon={<ScrollText />}>Nothing on your statement yet.</EmptyState>
+          ) : (
+            <ul className="divide-y divide-line rounded-md border border-line bg-surface text-sm">
+              <li aria-hidden className="hidden gap-x-4 px-4 py-2 text-label text-ink-muted sm:flex">
+                <span className="w-32">Date</span>
+                <span className="flex-1">What happened</span>
+                <span className="w-28 text-right">Amount</span>
+                <span className="w-28 text-right">Balance</span>
+                <span className="w-32" />
+              </li>
+              {lines.map((t, i) => {
+                const row = ws.statement[i];
+                const replaced = row.reversedByDisplayId !== null; // the original charge stays, marked, and is taken back below
+                return (
+                  <li key={t.lineId} className={cn("relative flex cursor-pointer flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 hover:bg-paper/60", replaced && "text-ink-muted")}>
+                    <span className="w-32">
+                      <span className="block">{formatDate(row.effectiveDate)}</span>
+                      <span className="block text-xs text-ink-muted">recorded {recordedOn(row.postedAt)}</span>
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className={cn("block", replaced && "line-through decoration-line-strong")}>{t.title}</span>
+                      {replaced && <span className="block text-xs">Replaced by a change below</span>}
+                    </span>
+                    <Money cents={t.amountCents} signed className={cn("w-28 text-right", replaced && "line-through decoration-line-strong")} />
+                    <span className="w-28 text-right">
+                      <span className="sr-only">Balance after this line: </span>
+                      <Money cents={row.balanceCents} />
+                    </span>
+                    <TraceDrawer trace={t} className="w-32 text-right text-sm text-brand after:absolute after:inset-0 hover:underline">
+                      Why this amount?
+                    </TraceDrawer>
+                  </li>
+                );
+              })}
+              <li className={cn("flex items-center justify-end gap-x-4 px-4 py-3 font-medium", closing.className)}>
+                <span>{closing.label}</span>
+                <Money cents={Math.abs(ws.balanceCents)} className="w-28 text-right" />
+                <span className="w-32" />
+              </li>
+            </ul>
+          )}
+        </TabsContent>
+
+        <TabsContent value="payments">
+          {payments.length === 0 ? (
+            <EmptyState icon={<CreditCard />}>No payments yet.</EmptyState>
+          ) : (
+            <ul className="divide-y divide-line rounded-md border border-line bg-surface text-sm">
+              {payments.map((p) => (
+                <li key={p.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
+                  <span className="flex size-8 items-center justify-center rounded-md bg-paper text-ink-muted">
+                    {p.method === "us_bank_account" ? <Landmark className="size-4" strokeWidth={1.75} /> : <CreditCard className="size-4" strokeWidth={1.75} />}
+                  </span>
+                  <span>
+                    <span className="block font-medium">{p.method === "us_bank_account" ? "Bank payment" : "Card payment"}</span>
+                    <span className="block text-xs text-ink-muted">{formatMoment(p.createdAt)}</span>
+                  </span>
+                  <StatusBadge status={p.status} label={PAYMENT_STATUS[p.status]} />
+                  {p.failureMessage && <span className="text-ink-muted">{p.failureMessage}</span>}
+                  <Money cents={p.amountCents} className="ml-auto" />
+                </li>
+              ))}
+            </ul>
+          )}
+        </TabsContent>
+
+        <TabsContent value="documents">
+          {documents.length === 0 ? (
+            <EmptyState icon={<FileText />}>No documents yet.</EmptyState>
+          ) : (
+            <ul className="divide-y divide-line rounded-md border border-line bg-surface text-sm">
+              {documents.map((d) => (
+                <li key={d.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
+                  <span className="flex size-8 items-center justify-center rounded-md bg-paper text-ink-muted">
+                    <FileText className="size-4" strokeWidth={1.75} />
+                  </span>
+                  <span>
+                    <span className="block font-medium">{DOCUMENT_KIND[d.kind]}</span>
+                    <span className="block text-xs text-ink-muted">{formatMoment(d.createdAt)}</span>
+                  </span>
+                  <a href={`/api/documents/${d.id}`} target="_blank" rel="noreferrer" className="ml-auto inline-flex items-center gap-1.5 font-medium text-brand hover:underline">
+                    <Download className="size-4" strokeWidth={1.75} />
+                    Download PDF
+                  </a>
+                </li>
+              ))}
+            </ul>
+          )}
+        </TabsContent>
+
+        <TabsContent value="requests" className="space-y-3">
+          <p className="text-sm text-ink-muted">
+            Adding Cyber, a different start date, other limits, cancelling or anything else: tell your broker here. They make the change, and you see the new
+            amounts here before you pay.
+          </p>
+          <RequestChangeForm policyId={policy.id} />
+          {requests.length === 0 ? (
+            <EmptyState icon={<MessageSquare />}>No requests yet.</EmptyState>
+          ) : (
+            <ul className="divide-y divide-line rounded-md border border-line bg-surface">
+              {requests.map((r) => (
+                <li key={r.id} className="space-y-1 px-4 py-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <StatusBadge status={r.status} label={REQUEST_STATUS[r.status]} />
+                    <span className="text-xs text-ink-muted">
+                      {r.displayId} · sent {recordedOn(r.createdAt)}
+                    </span>
+                  </div>
+                  <p className="text-sm">“{r.message}”</p>
+                  {r.status !== "open" && <p className="text-sm text-ink-muted">{answer(r)}</p>}
+                </li>
+              ))}
+            </ul>
+          )}
+        </TabsContent>
+
+        <TabsContent value="certificates" className="space-y-3">
+          <p className="text-sm text-ink-muted">
+            Need proof of insurance for a customer, a landlord or an investor? Make a certificate here. It lists your coverage, and its link lets them check later that the policy
+            still matches it.
+          </p>
+          {policy.status === "active" ? (
+            <CertificateForm policyId={policy.id} />
+          ) : (
+            <p className="text-sm text-ink-muted">This policy is cancelled, so it can&apos;t have a new certificate.</p>
+          )}
+          <CertificateList certificates={certificates} />
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }

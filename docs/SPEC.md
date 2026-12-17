@@ -781,12 +781,12 @@ Seven screens. Broker screens should feel like an internal tool people live in a
 | `/broker/integrations` | Broker | Integration log: time, provider, direction, type, external ID, outcome badge, linked payment, refund or email; filters; expandable JSON; “Replay” on inbound rows |
 | `/broker/commissions` | Broker | Commission report: every transaction with its premium and 15% of it (negative = chargeback), totals for premium, commission and chargebacks |
 | `/account` | Policyholder | One card per policy: status, coverage in words, big “Amount due”, Pay by card / Pay by bank (test), pending payment notice, latest document |
-| `/account/policies/[id]` | Policyholder | Coverage, statement with “Why this amount?” on every line, payments, documents, Ask for a change (with each request's status and the broker's answer) |
+| `/account/policies/[id]` | Policyholder | Coverage beside the amount due and Pay buttons, then tabs: Statement (“Why this amount?” on every line, Explain my bill, PDF), History, Payments, Documents, Certificates, Ask for a change (with each request's status and the broker's answer) |
 
 **Broker policy workspace**
 
 - **Header:** policy number, insured, status badge, term, balance as “Amount due $35.00” or “Credit $35.00”, policy premium (the sum of charges, reversals and return premiums; labelled “Earned premium” once cancelled).
-- **Actions:** Add coverage, Correct effective date (Cyber only), Remove Cyber, Change limits (General Liability), Renew (once, while active), Cancel policy, Reinstate (only while cancelled), Copy payment link (the policyholder’s policy page), Refund credit (only when there is refundable credit), Cancel pending payment (only while a bank payment is pending), Demo scenarios.
+- **Actions:** Add coverage, Correct effective date (Cyber only), Remove Cyber, Change limits (General Liability), Renew (once, while active), Cancel policy, Reinstate (only while cancelled), Copy payment link (the policyholder’s policy page), Email to action (AI, opens a dialog; opens by itself from a change request), Refund credit (only when there is refundable credit), Cancel pending payment (only while a bank payment is pending), Demo scenarios.
 - **Coverages card:** code, limit, annual premium, effective to end date, live or superseded (superseded rows greyed with “replaced by T3”).
 - **Tabs:**
    1. Timeline: T1 to Tn with type, effective date, recorded time, who, net amount, document link.

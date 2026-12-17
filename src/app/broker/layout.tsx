@@ -9,6 +9,7 @@ export default async function BrokerLayout({ children }: LayoutProps<"/broker">)
       <AppHeader
         name={session.name}
         role="Broker"
+        width="max-w-7xl"
         links={[
           { href: "/broker", label: "Policies", icon: <Files /> },
           { href: "/broker/customers/new", label: "New policy", icon: <FilePlus2 /> },

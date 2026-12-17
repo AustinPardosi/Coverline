@@ -359,8 +359,10 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
                 </Field>
               </MoneyDialog>
             )}
-            {!cancelled && (
-              <div className="ml-auto">
+            <div className="ml-auto flex flex-wrap gap-2">
+              {/* Keyed by the suggestion too: the redirect to ?suggestion= remounts it, closed, behind the pre-filled dialog. */}
+              {aiOn && <EmailToAction key={suggestion?.id ?? fromRequest?.id ?? "note"} policyId={policy.id} request={fromRequest} />}
+              {!cancelled && (
                 <MoneyDialog
                   key={cancel?.id ?? "cancel"}
                   defaultOpen={Boolean(cancel)}
@@ -388,30 +390,26 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
                     <Input name="reason" required placeholder="e.g. Customer closed the business" defaultValue={cancel?.reason} />
                   </Field>
                 </MoneyDialog>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         </section>
       </div>
 
       {openRequests.length > 0 && (
-        <section className="rounded-md border border-line bg-surface">
-          <h2 className="flex items-center gap-2 border-b border-line px-4 py-2.5 font-medium">
-            <MessageSquare className="size-4 text-brand" strokeWidth={1.75} />
-            Change requests from the customer
-            <span className="text-xs font-normal text-ink-muted">{openRequests.length} open</span>
-          </h2>
-          <ul className="divide-y divide-line">
+        <Section title="Change requests from the customer" aside={<span className="text-sm text-ink-muted">{openRequests.length} open</span>}>
+          <ul className="divide-y divide-line rounded-md border border-line bg-surface">
             {openRequests.map((r) => (
               <li key={r.id} className="space-y-2 px-4 py-3">
-                <p className="text-xs text-ink-muted">
+                <p className="flex flex-wrap items-center gap-x-2 text-xs text-ink-muted">
+                  <MessageSquare className="size-3.5" strokeWidth={1.75} />
                   <span className="font-mono">{r.displayId}</span> · {r.requestedBy} · {formatMoment(r.createdAt)}
                 </p>
                 <p className="text-sm">“{r.message}”</p>
                 <div className="flex flex-wrap items-center gap-3">
                   {aiOn && (
                     <Button asChild variant="secondary" size="sm">
-                      <Link href={`/broker/policies/${policy.id}?request=${r.id}#email-to-action`}>
+                      <Link href={`/broker/policies/${policy.id}?request=${r.id}`}>
                         <Sparkles />
                         Use in Email to action
                       </Link>
@@ -422,9 +420,8 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
               </li>
             ))}
           </ul>
-        </section>
+        </Section>
       )}
-      {aiOn && <EmailToAction key={fromRequest?.id ?? "note"} policyId={policy.id} request={fromRequest} />}
 
       <Section title="Coverages">
         <CoverageTerm termStart={policy.termStart} termEnd={policy.termEnd} coverages={ws.coverages.filter((c) => !c.supersededBy)} cancelled={cancelled} />

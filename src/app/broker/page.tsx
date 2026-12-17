@@ -2,6 +2,7 @@ import { ChevronDown, CircleDollarSign, FileText, FlaskConical, MessageSquare, P
 import Link from "next/link";
 import { ActionButton } from "@/components/ActionButton";
 import { Money } from "@/components/Money";
+import { Section } from "@/components/Section";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -77,19 +78,17 @@ export default async function Page({ searchParams }: PageProps<"/broker">) {
         ))}
       </dl>
 
-      <section className="rounded-md border border-line bg-surface">
-        <h2 className="flex items-center gap-2 border-b border-line px-4 py-2.5 font-medium">
-          <MessageSquare className="size-4 text-brand" strokeWidth={1.75} />
-          Change requests
-          <span className="text-xs font-normal text-ink-muted">{requests.length} open, oldest first</span>
-        </h2>
-        {requests.length === 0 ? (
-          <p className="px-4 py-6 text-center text-sm text-ink-muted">No open change requests. Policyholders ask for changes from their policy page.</p>
-        ) : (
-          <ul className="divide-y divide-line">
+      {requests.length === 0 ? (
+        <p className="flex items-center gap-2 rounded-md border border-line bg-surface px-4 py-2.5 text-sm text-ink-muted">
+          <MessageSquare className="size-4" strokeWidth={1.75} />
+          No open change requests. Policyholders ask for changes from their policy page.
+        </p>
+      ) : (
+        <Section title="Change requests" aside={<span className="text-sm text-ink-muted">{requests.length} open, oldest first</span>}>
+          <ul className="divide-y divide-line rounded-md border border-line bg-surface">
             {requests.map((r) => (
               <li key={r.id} className="flex flex-wrap items-baseline gap-x-4 gap-y-1 px-4 py-2.5 text-sm">
-                <Link href={`/broker/policies/${r.policyId}?request=${r.id}#email-to-action`} className="font-mono text-[13px] font-medium text-brand hover:underline hover:underline-offset-4">
+                <Link href={`/broker/policies/${r.policyId}?request=${r.id}`} className="font-mono text-[13px] font-medium text-brand hover:underline hover:underline-offset-4">
                   {r.policyNumber}
                 </Link>
                 <span className="font-medium">{r.customerName}</span>
@@ -100,8 +99,8 @@ export default async function Page({ searchParams }: PageProps<"/broker">) {
               </li>
             ))}
           </ul>
-        )}
-      </section>
+        </Section>
+      )}
 
       <div className="space-y-3">
         <form className="flex max-w-md gap-2">

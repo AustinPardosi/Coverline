@@ -11,7 +11,8 @@ import { signOut } from "@/server/actions/authActions";
 
 type NavLink = { href: string; label: string; icon: ReactNode };
 
-export function AppHeader({ name, role, links }: { name: string; role: string; links: NavLink[] }) {
+/** `width` is the area's content width, so the header lines up with the page under it. */
+export function AppHeader({ name, role, links, width }: { name: string; role: string; links: NavLink[]; width: "max-w-7xl" | "max-w-4xl" }) {
   const pathname = usePathname();
   // The most specific link under the current path is the active one: /broker/integrations is not "Policies".
   const active = links.filter((l) => pathname === l.href || pathname.startsWith(`${l.href}/`)).sort((a, b) => b.href.length - a.href.length)[0];
@@ -24,7 +25,7 @@ export function AppHeader({ name, role, links }: { name: string; role: string; l
 
   return (
     <header className="sticky top-0 z-20 border-b border-line bg-surface">
-      <div className="mx-auto flex h-16 w-full max-w-7xl items-center gap-4 px-6">
+      <div className={cn("mx-auto flex h-16 w-full items-center gap-4 px-6", width)}>
         <Link href={links[0].href} className="shrink-0">
           <Logo className="h-6 w-auto" />
         </Link>
