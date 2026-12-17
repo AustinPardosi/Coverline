@@ -131,3 +131,13 @@ The explanation behind one statement line: its formula, the transaction that cau
 **Reconciliation**:
 Checking every payment and refund against Stripe: status, amount, and the statement lines that status should have posted. A row Stripe moved on without telling us (a missed webhook) is repaired by applying Stripe's state the webhook's way.
 _Avoid_: sync
+
+**Certificate of insurance**:
+Proof of coverage for a third party (a customer, a landlord): the policy's coverage, limits and dates as they stood when it was issued, numbered `COI-000001`. It moves no money and is not a transaction. Its link shows the holder whether the policy still matches it.
+_Avoid_: COI in the policyholder's screens (say "certificate"), proof of insurance as a document name
+
+**Certificate holder**:
+The party a certificate is made for, who may open its link to check it.
+
+**Additional insured**:
+A certificate holder that the policy's General Liability also protects, where a written contract with them requires it.

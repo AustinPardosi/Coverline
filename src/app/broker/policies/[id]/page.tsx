@@ -1,10 +1,12 @@
-import { Ban, CalendarClock, CalendarDays, ChevronRight, CircleCheck, CreditCard, Download, FileText, GitCommitVertical, Plus, ScrollText } from "lucide-react";
+import { Ban, CalendarClock, CalendarDays, ChevronRight, CircleCheck, CreditCard, Download, FileBadge, FileText, GitCommitVertical, Plus, ScrollText } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { ActionButton } from "@/components/ActionButton";
 import { CopyLinkButton } from "@/components/CopyLinkButton";
 import { CancelPendingPaymentButton } from "@/components/CancelPendingPaymentButton";
+import { CertificateForm } from "@/components/CertificateForm";
+import { CertificateList } from "@/components/CertificateList";
 import { CoverageTerm } from "@/components/CoverageTerm";
 import { EmailToAction } from "@/components/EmailToAction";
 import { Money, balanceTone } from "@/components/Money";
@@ -26,6 +28,7 @@ import { refundCredit, retryRefund } from "@/server/actions/refundActions";
 import { requireRole } from "@/server/auth/guards";
 import { getAi } from "@/server/integrations/openrouter";
 import { getOpenSuggestion, type Suggestion } from "@/server/services/aiService";
+import { listCertificates } from "@/server/services/certificateService";
 import { getPolicyWorkspace } from "@/server/services/policyService";
 import { traceStatement } from "@/server/services/traceService";
 
@@ -66,6 +69,7 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
   const [{ id }, { issued, suggestion: suggestionId }] = await Promise.all([params, searchParams]);
   const ws = await getPolicyWorkspace(id);
   if (!ws) notFound();
+  const certificates = await listCertificates(ws.policy.id);
   const { policy, customer } = ws;
   const cancelled = policy.status === "cancelled";
   const lastDay = new Date(Date.parse(policy.termEnd) - 86_400_000).toISOString().slice(0, 10); // the term end itself is not covered
@@ -391,6 +395,10 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
             <FileText />
             Documents
           </TabsTrigger>
+          <TabsTrigger value="certificates">
+            <FileBadge />
+            Certificates
+          </TabsTrigger>
         </TabsList>
         <TabsContent value="timeline">
           <PolicyTimeline timeline={ws.timeline} />
@@ -448,6 +456,13 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
               </TableBody>
             </Table>
           )}
+        </TabsContent>
+        <TabsContent value="certificates" className="space-y-3">
+          <p className="text-sm text-ink-muted">
+            Proof of coverage for a third party, made by you or the policyholder. It moves no money. Its link shows the holder whether the policy still matches.
+          </p>
+          {ws.policy.status === "active" && <CertificateForm policyId={ws.policy.id} />}
+          <CertificateList certificates={certificates} />
         </TabsContent>
       </Tabs>
     </div>

@@ -2,6 +2,8 @@ import { ChevronRight, CreditCard, Download, FileText, Landmark, ScrollText } fr
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AmountDue } from "@/components/AmountDue";
+import { CertificateForm } from "@/components/CertificateForm";
+import { CertificateList } from "@/components/CertificateList";
 import { CoverageTerm } from "@/components/CoverageTerm";
 import { ExplainBill } from "@/components/ExplainBill";
 import { balanceTone, Money } from "@/components/Money";
@@ -14,6 +16,7 @@ import { requireRole } from "@/server/auth/guards";
 import { getAi } from "@/server/integrations/openrouter";
 import { coverageInWords } from "@/server/services/accountService";
 import { getPolicyWorkspace } from "@/server/services/policyService";
+import { listCertificates } from "@/server/services/certificateService";
 import { traceStatement } from "@/server/services/traceService";
 
 // Payment statuses as the policyholder reads them.
@@ -27,6 +30,7 @@ export default async function Page({ params }: PageProps<"/account/policies/[id]
   const ws = await getPolicyWorkspace(id);
   if (!ws || ws.customer.id !== session.customerId) notFound();
   const { policy, payments, documents } = ws;
+  const certificates = await listCertificates(policy.id);
   const lines = traceStatement(ws, "policyholder");
   const closing = balanceTone(ws.balanceCents);
   const live = ws.coverages.filter((c) => !c.supersededBy);
@@ -184,6 +188,19 @@ export default async function Page({ params }: PageProps<"/account/policies/[id]
             ))}
           </ul>
         )}
+      </Section>
+
+      <Section title="Certificates of insurance">
+        <p className="text-sm text-ink-muted">
+          Need proof of insurance for a customer, a landlord or an investor? Make a certificate here. It lists your coverage, and its link lets them check later that the policy
+          still matches it.
+        </p>
+        {policy.status === "active" ? (
+          <CertificateForm policyId={policy.id} />
+        ) : (
+          <p className="text-sm text-ink-muted">This policy is cancelled, so it can&apos;t have a new certificate.</p>
+        )}
+        <CertificateList certificates={certificates} />
       </Section>
     </div>
   );
