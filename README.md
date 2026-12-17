@@ -155,10 +155,10 @@ Rule of thumb: every day earlier adds $5.00, and every day later takes $5.00 off
 ### For the policyholder
 
 - **My policies:** amount due with Pay buttons, coverage in plain words, latest document
-- **Pay by card** with Stripe Checkout
+- **Pay by card** with Stripe Checkout. The return page asks Stripe itself, so a late webhook never leaves the payment waiting
 - **Pay by bank** (US ACH), with pending shown honestly and never counted as paid
 - **History** in plain words: what changed, why, and when it took effect vs when it was recorded
-- **Statement** in plain words, never internal codes
+- **Statement** in plain words, never internal codes, with a running balance. A charge replaced by a correction stays on it, struck through and marked replaced
 - **"Why this amount?"** on every line: the formula in words
 - **Explain my bill** (AI): a short explanation that is checked against the statement before it is shown
 - **Documents:** declarations, endorsements and cancellation notice as PDFs, the same bytes that were emailed
@@ -293,6 +293,8 @@ sequenceDiagram
     S-->>Stripe: 200 with an outcome: processed, already_applied, ignored_*
     Note over Stripe,S: on any error: roll back, store the error, return 500 so Stripe retries
 ```
+
+The same apply functions run when Coverline asks Stripe itself: the card return page while a payment is still open, and "Repair from Stripe" on the reconciliation page. Whichever arrives second, the webhook or the read, finds the work done (`already_applied`).
 
 ### Payment and refund states
 
@@ -461,7 +463,7 @@ Rules that matter are enforced as low in the stack as possible, so a bug in one 
 ```text
 src/domain/__tests__        72 tests   engine + money + earned premium: every golden number, exact to the cent
 src/lib/__tests__           13 tests   formatting (cents, signs, UTC dates, Stripe dashboard links)
-src/server/**/__tests__    124 tests   services on a real Postgres 18 (Docker); Stripe, Mailtrap and OpenRouter faked at the boundary
+src/server/**/__tests__    128 tests   services on a real Postgres 18 (Docker); Stripe, Mailtrap and OpenRouter faked at the boundary
 ```
 
 The spec's **golden numbers** are asserted exactly. A few of them:
