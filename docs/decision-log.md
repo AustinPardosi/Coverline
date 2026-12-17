@@ -2,6 +2,12 @@
 
 Newest at the top. Times are local (WIB, UTC+7). Entries marked "planning" were made on 2026-12-17 while writing the spec, before the 48-hour trial window started; their exact times were not recorded.
 
+## 2026-12-18 01:33 · The policy list's KPIs cover the whole book
+Search narrows the table only; the KPI strip always sums every policy. "Premium" is the sum of policy premiums (earned premium for cancelled ones). "Total due" and "Total credit" add up positive and negative ledger balances; pending payments are not subtracted, as they are not on the ledger yet. The list loads every policy and searches in memory, which is fine at trial scale.
+
+## 2026-12-18 01:33 · "Last activity" is the newest ledger line or payment change
+Every transaction posts ledger lines, so that covers issues, endorsements, corrections, cancellations, payments and refunds. Payment changes are added because a started, pending or failed payment posts no line. The list is ordered by last activity, newest first. The Coverages column shows the coverages that are not replaced: on a cancelled policy, the ones it had when it was cancelled.
+
 ## 2026-12-18 01:27 · "New scenario policy" reuses the seeded Acme Robotics customer
 Each click issues a new policy (CVL-2027-000002, …) for the existing Acme Robotics customer, so `owner@acmerobotics.test` sees every copy. No new customer or login is created. If the seed has not run, the button says "Acme Robotics Inc. not found."
 
