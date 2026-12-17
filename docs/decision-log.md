@@ -2,6 +2,12 @@
 
 Newest at the top. Times are local (WIB, UTC+7). Entries marked "planning" were made on 2026-12-17 while writing the spec, before the 48-hour trial window started; their exact times were not recorded.
 
+## 2026-12-18 02:09 · Explain my bill falls back to a standard explanation, never to "AI unavailable"
+The policyholder asked a question, so they always get an answer. If the model fails, times out, breaks the schema (Zod wants 3 to 5 sentences) or writes a dollar amount that is not in its input, the page shows a standard explanation built from the same statement (premium, paid, refunded, what is left) and says which kind it is. The check is literal: every `$` amount in the answer must appear in the JSON the model was sent ("$35" matches $35.00), so a total the model works out itself is rejected even when the arithmetic is right. With no OpenRouter key the button is hidden; the service still returns the standard explanation and logs nothing, because no call was made. A failed call now logs its real cause (e.g. a timeout), not only "AI unavailable".
+
+## 2026-12-18 02:09 · What the model sees for Explain my bill
+Only the statement, in the words the policyholder already sees: each line's date, its plain title ("Cyber Liability premium", "Your payment"), the signed amount, the balance after it, and for premium lines the `calc` (annual premium, covered days, term days, from, to, and the charged amount for a return premium). No names, emails, line or payment IDs, Stripe IDs or internal type names. On the dev policy with $35 due, the free model timed out twice at 10 s; `google/gemini-2.5-flash-lite` answered in 3.9 s and passed the check.
+
 ## 2026-12-18 02:02 · Email to action runs on a free model by default
 `OPENROUTER_MODEL=liquid/lfm-3-1.7b:free`, one of three free models that list `structured_outputs` (checked 2026-12-18). On the scenario note, a cancellation note and an unrelated note it gave the right action. It takes 2 to 11 seconds against the 10-second limit, so it sometimes shows "AI unavailable, use the form". The other two free models were slower: GLM did not answer in 30 s, and Nemotron took 15 to 18 s. `google/gemini-2.5-flash-lite` answered the same notes correctly in about 2 s, for roughly $0.0001 a call; switching is one env change. The free tier allows 50 requests a day under 10 credits.
 
