@@ -1,0 +1,126 @@
+# Coverline
+
+Policy administration for one commercial insurance product: a broker issues and changes policies, a policyholder pays and reads where every dollar came from.
+
+## People
+
+**Broker**:
+The person who issues and administers policies for customers.
+_Avoid_: agent, admin, underwriter
+
+**Customer**:
+The insured business a policy covers, such as Acme Robotics Inc. Broker screens may label it "Insured"; it is the same thing.
+_Avoid_: account, client, policyholder (for the business)
+
+**Policyholder**:
+A person who signs in to see and pay a customer's policies. Each customer has one.
+_Avoid_: customer (for the person), user
+
+## Policy
+
+**Policy**:
+One contract for one customer over one term. It holds coverages and its own balance.
+
+**Term**:
+The 12 months a policy runs: the start date counts, the end date does not.
+
+**Coverage**:
+One kind of cover on a policy, General Liability or Cyber Liability, with its own effective date.
+_Avoid_: product, line item
+
+**Effective date**:
+When something counts in the real world. All money is calculated from it.
+_Avoid_: start date (ambiguous), date
+
+**Recorded date**:
+When Coverline learned of a change. Always the real moment it was entered; it can be earlier or later than the effective date.
+_Avoid_: created date, booking date
+
+**Transaction**:
+One recorded change to a policy: new business, add coverage, correction or cancellation.
+_Avoid_: change, event (an event is a message from Stripe)
+
+**Endorsement**:
+A mid-term change to a policy's coverage (adding Cyber or correcting its effective date), and the document sent for it.
+
+**Correction**:
+An endorsement that fixes a coverage's effective date that was recorded wrongly. It never edits the old charge; it reverses it and charges again.
+_Avoid_: edit, amendment, adjustment
+
+**Replaced coverage**:
+A coverage whose dates a correction superseded. It stays visible next to the coverage that replaced it.
+_Avoid_: deleted, old coverage
+
+**Cancellation**:
+Ends a policy on a cancel effective date. The policy is cancelled as soon as the cancellation is recorded, even if the effective date is later.
+_Avoid_: termination, void
+
+**Flat cancellation**:
+A cancellation effective on the term start: the whole premium is returned.
+
+## Money
+
+**Annual premium**:
+The price of a coverage for a full term, fixed when the coverage is created.
+
+**Covered days**:
+The days a coverage is in force: its effective date counts, its end date does not.
+
+**Pro-rata**:
+Annual premium × covered days ÷ days in the term, rounded once to the cent.
+
+**Charge**:
+What one coverage costs for its covered days. A coverage has exactly one.
+_Avoid_: invoice, bill
+
+**Reversal**:
+A line that cancels out an earlier charge exactly, so the charge stays visible but no longer counts.
+_Avoid_: void, delete, credit note
+
+**Return premium**:
+Premium given back for a coverage's unused days when a policy is cancelled.
+_Avoid_: refund (a refund is money sent back)
+
+**Policy premium**:
+The sum of a policy's charges, reversals and return premiums: the full-term price while active, the earned premium once cancelled.
+_Avoid_: written premium, earned premium to date
+
+**Earned premium**:
+The premium for days actually covered. On a cancelled policy it equals the policy premium.
+
+**Balance**:
+What the customer owes on one policy: positive is amount due, negative is credit. A balance belongs to a policy, never to a customer.
+_Avoid_: account balance
+
+**Amount due**:
+A positive balance.
+
+**Payable now**:
+Amount due minus payments still pending, so nobody pays twice.
+
+**Credit**:
+A negative balance: money the customer has paid beyond what they owe, including an overpayment.
+_Avoid_: credit on the account
+
+**Refundable credit**:
+Credit minus refunds still pending, so nothing is refunded twice.
+
+**Payment**:
+Money the customer sends for one policy. It counts in the balance only once it has succeeded.
+
+**Pending**:
+Started but not settled. A pending payment or refund never counts in the balance.
+
+**Refund**:
+Money sent back to the customer from one succeeded payment. A refund that succeeded can still fail later.
+_Avoid_: return premium (that is premium given back, not money sent)
+
+**Refund reversal**:
+A line that undoes a refund that failed after it had succeeded, putting the credit back.
+
+**Statement**:
+Every money line of one policy in the order it was recorded, with a running balance.
+_Avoid_: invoice, ledger (internal word)
+
+**Trace**:
+The explanation behind one statement line: its formula, the transaction that caused it and the payment or refund behind it.

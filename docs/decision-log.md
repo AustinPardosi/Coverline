@@ -1,0 +1,114 @@
+# Decision log
+
+Newest at the top. Times are local (WIB, UTC+7). Entries marked "planning" were made on 2026-12-17 while writing the spec, before the 48-hour trial window started; their exact times were not recorded.
+
+## 2026-12-17 19:17 · A failed refund is refunded again with "Refund credit"
+A failed refund puts the credit back, and "Refund credit" already refunds the refundable credit as a new refund row with a new idempotency key, so a separate retry path for failures is gone. "Retry refund" stays only for a refund whose Stripe call never got an answer: it resends the same request with the same key.
+
+## 2026-12-17 19:17 · `already_applied` in the integration log
+When an action has already applied Stripe's response, the webhook that follows describes a state the record is already in: not a duplicate delivery, not an older event. It gets its own outcome, `already_applied`, so the log never claims an event changed something it did not.
+
+## 2026-12-17 19:12 · Real clock everywhere, ordered by sequence
+Recorded dates are always the real moment, the seed included. The seed used to write story dates (T2 recorded Mar 1 2027) that lie in the future of the real clock, so a reviewer's correction in January would have been recorded before the change it corrects. Effective dates stay in 2027; timeline and statement are ordered by transaction and line sequence, never by date. The seed now builds the scenario policy through the same code as "New scenario policy".
+
+## 2026-12-17 19:12 · One premium figure, no "today" in money code
+The policy header and the broker KPI show the policy premium: the sum of charges, reversals and return premiums. While active it is the full-term price; once cancelled it is the earned premium. "Earned premium to date" is gone: it needed a "today" and read $0.00 until the term starts.
+
+## 2026-12-17 19:12 · Cancellation takes effect when recorded
+A cancellation can be effective months after the click (the scenario cancels on Jul 1 2027). The policy shows "Cancelled · effective Jul 1, 2027" at once and the refund goes out at once. No scheduled state and no job that changes the status later.
+
+## 2026-12-17 19:12 · Pending refunds count against the credit
+A refund only posts its ledger line once Stripe says it succeeded, so the ledger alone does not show money already on its way back. Refundable credit = credit − pending refunds, for both "Refund credit" and cancellation. Without it, refunding a $35.00 credit and then cancelling before Stripe answers would refund the $35.00 twice.
+
+## 2026-12-17 19:12 · Stripe's immediate answer goes through the webhook's code
+A card refund usually comes back `succeeded`, a seeded card payment `succeeded`, a bank confirm `processing`. Actions apply that response with the same compare-and-set function the webhook uses, so refunds complete even without `stripe listen`, and the webhook that follows finds the work done.
+
+## 2026-12-17 19:12 · Broker can cancel a stuck pending payment
+A bank payment made with the "stays pending" test account never settles, and cancellation is refused while a payment is pending, so one click could lock a policy for good. The broker gets "Cancel pending payment", which cancels the PaymentIntent in Stripe; `payment_intent.canceled` joins the webhook events.
+
+## 2026-12-17 19:12 · Every ledger write locks the policy
+Webhooks lock the policy row too, not only broker actions, so a payment that lands during a cancellation cannot be missed by its refund. Cancel's Confirm also checks the refund amount the broker saw, not only the net premium change.
+
+## 2026-12-17 19:12 · One charge per coverage, refunded amount computed
+A correction creates a new coverage row, so each coverage row has exactly one charge and at most one return premium; partial unique indexes enforce it and every reversal must name the line it reverses. `payments.refunded_cents` is dropped: it repeated what the refund rows say and would need updating on every refund success, failure and reversal.
+
+## 2026-12-17 19:12 · One login per customer email
+Every new customer gets a policyholder login with its email, and login emails are unique, so a customer whose email already has a login is refused with a plain message. Issuing a new policy to an existing customer is a next step; "New scenario policy" is the only way to add one today.
+
+## 2026-12-17 19:12 · Overpayment becomes a credit
+A payment's amount is fixed when it starts, so a customer can pay twice (an abandoned Checkout finished later) or pay after a correction lowered the premium or after a cancellation. The extra shows as a credit and the broker refunds it with "Refund credit"; no code expires open Checkout Sessions.
+
+## 2026-12-17 18:37 · Refunds can fail after they succeed
+Stripe can report a refund `succeeded` and later `failed` (test card 5126 does it within minutes; live refunds up to about 30 days later). So `succeeded` is not final for refunds: a later failure posts a `refund_reversal` line that undoes the refund line and puts the credit back. Retry refund creates a new refund row with a new idempotency key, because reusing the key only returns Stripe's saved first response.
+
+## 2026-12-17 18:37 · Webhook events are recorded in the transaction that applies them
+Storing the event before processing it would turn Stripe's retry of a failed delivery into a "duplicate" that is never processed. The event row now commits with its effect, a row left at `error` is processed again, and the handler applies the object retrieved fresh from Stripe with a compare-and-set on status. Events for payments this database does not have return 200 as `ignored_unknown`.
+
+## 2026-12-17 18:37 · 12-month terms only
+The brief mentions start and end dates. The formula `annual × covered days ÷ term days` is only right for 12-month terms (a 6-month term would charge a full year), so the end date is always start + 1 year: shown on the form, not entered. Short terms are a next step.
+
+## 2026-12-17 18:37 · Every new customer gets a policyholder login
+Without it, a policy the broker issues during review has nobody who can sign in and pay, and the brief asks to use both roles. Creating a customer also creates a policyholder user (customer email + demo password), shown after issuing. The seeded "customer with no policy" is gone.
+
+## 2026-12-17 18:37 · Documents are stored, not re-rendered
+A declarations PDF re-rendered after a correction would show the corrected dates. Each PDF is rendered once at its transaction, stored in Postgres, attached to the email and served for downloads.
+
+## 2026-12-17 18:37 · Mailtrap email budget
+The free sandbox allows 50 emails a month, keeps the newest 10 and accepts 1 every 10 seconds. The seed and "New scenario policy" send no email, local runs send none unless the token is set, and a rejected send stays `failed` with Resend. Mailtrap remains the second live sandbox.
+
+## 2026-12-17 18:37 · Database driver and branches
+Neon now recommends a standard `pg` pool with `attachDatabasePool` on Vercel Fluid compute, so Drizzle runs on `node-postgres` instead of the serverless WebSocket Pool; both support the transactions `select … for update` needs. Migrations use the direct connection. Local work uses a Neon `dev` branch so a reset never touches what reviewers see.
+
+## 2026-12-17 18:37 · Built against current versions
+Next.js 16 (`proxy.ts`, async request APIs, no `next lint`), stripe-node 23 on API `2026-11-18.endive` (`allowed_payment_method_types`; `payment_method_types` now returns a 400) and mailtrap 6 (`sandboxId`).
+
+## 2026-12-17 19:02 · Adaptive Pricing turned off per Checkout Session
+The sandbox had Adaptive Pricing on by default, so a customer browsing from Indonesia would be charged in IDR while the ledger expects USD cents. Every Checkout Session sends `adaptive_pricing: { enabled: false }`. This is enforced in code rather than relying on a Dashboard setting someone could change.
+
+## 2026-12-17 (planning) · Track 1, Policy administration
+Closest to Corgi's core business: issuing and administering policies, where the role's underwriting, finance and internal-tooling work meet. Everything below serves one goal: every amount traces to an action and a payment.
+
+## 2026-12-17 (planning) · One product, fixed prices
+Startup Liability with GL ($3,650/yr) and Cyber ($1,825/yr), stored as RATING_V1 and copied onto each coverage. Pricing is not what is being tested; traceability is.
+
+## 2026-12-17 (planning) · Day count and rounding
+Real days, start date counts, end date does not. Round half up once per line, in integer cents. Return premium = charged minus earned, so charged minus returned always equals earned.
+
+## 2026-12-17 (planning) · Append-only ledger
+A database trigger refuses updates and deletes on ledger_entries. Corrections reverse the old line and post a new one, so the customer and the broker always see the original charge.
+
+## 2026-12-17 (planning) · Pro-rata cancellation, no penalty
+Simplest fair rule. Short-rate penalties and minimum earned premium are listed as next steps.
+
+## 2026-12-17 (planning) · Payments post only on success
+Pending payments are shown and subtracted from "payable now" but do not touch the ledger. Failed payments never post.
+
+## 2026-12-17 (planning) · Credits: automatic refund on cancel, manual otherwise
+The brief asks cancellation to process the refund, so it does. A credit from a correction stays on the account until the broker refunds it.
+
+## 2026-12-17 (planning) · Refund the largest payment first
+Usually means a single Stripe refund, which is easier for the customer and for reconciliation. Only succeeded payments are refunded.
+
+## 2026-12-17 (planning) · No cancellation while a payment is pending
+Avoids refunding money that has not arrived yet.
+
+## 2026-12-17 (planning) · Corrections only on active policies
+Correcting a cancelled policy would also need re-running the cancellation; out of scope.
+
+## 2026-12-17 (planning) · Stripe and Mailtrap as the two sandboxes
+Stripe carries all money movement. Mailtrap's Email Sandbox receives the policy documents, because issuing documents is part of issuing a policy. Postmark was the first choice, but it needs a sender domain we own; the Mailtrap sandbox needs none. Mailtrap has no sandbox webhooks, so Coverline reads the sandbox back to confirm each email landed.
+
+## 2026-12-17 (planning) · Stripe sandbox set to the United States
+Stripe is invite-only in Indonesia and the bank (ACH Direct Debit) path needs a US account, so the Stripe sandbox is a blank sandbox whose country is United States. Test mode only; the account is never activated.
+
+## 2026-12-17 (planning) · Bank payments through Stripe test tokens
+Server-confirmed PaymentIntents with test bank tokens show pending and failed states without building a bank-linking UI.
+
+## 2026-12-17 (planning) · Neon instead of Supabase
+Supabase pauses free projects after a week of low activity; Neon wakes on the first request, so reviewers can open the app any time.
+
+## 2026-12-17 (planning) · Side effects after commit
+Emails and Stripe refunds are sent after the money transaction commits, with Resend and Retry buttons, so the ledger is never half-written.
+
+## 2026-12-17 (planning) · AI suggests, the engine decides
+An OpenRouter model turns a broker's note into a pre-filled action and explains bills in plain words. It never calculates or posts money: the engine computes, the broker confirms, and every suggestion is logged in ai_suggestions.
