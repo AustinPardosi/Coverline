@@ -1,5 +1,5 @@
 import { hash } from "bcryptjs";
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { buildStatement, payableNowCents, planAddCoverage, planCancellation, planCorrection, planIssue, planRefundAllocation, refundableCreditCents } from "@/domain/engine";
 import { EmailTakenError, NotFoundError, PolicyChangedError } from "@/domain/errors";
 import { RATING_V1 } from "@/domain/rating";
@@ -467,4 +467,42 @@ export type PolicyWorkspace = NonNullable<Awaited<ReturnType<typeof getPolicyWor
 /** A customer's policies, for the policyholder's home page. */
 export function listCustomerPolicies(customerId: string) {
   return db.select().from(policies).where(eq(policies.customerId, customerId)).orderBy(asc(policies.createdAt));
+}
+
+// Last activity: the newest ledger line or payment change (a started or failed payment posts no line).
+const lastActivity = sql`greatest(max(${ledgerEntries.postedAt}), (select max(${payments.updatedAt}) from ${payments} where ${payments.policyId} = ${policies.id}))`;
+
+/** The broker home: every policy with its balance and premium, and the KPI strip over the whole book (search narrows the rows only). */
+// ponytail: loads every policy and searches in memory; move the search and KPI sums into SQL past a few thousand policies.
+export async function listPolicies(search = "") {
+  const all = await db
+    .select({
+      id: policies.id,
+      policyNumber: policies.policyNumber,
+      customerName: customers.legalName,
+      status: policies.status,
+      termStart: policies.termStartDate,
+      termEnd: policies.termEndDate,
+      cancelEffectiveDate: policies.cancelEffectiveDate,
+      coverageCodes: sql<CoverageCode[]>`array(select ${coverages.code}::text from ${coverages} where ${coverages.policyId} = ${policies.id} and ${coverages.supersededByTransactionId} is null order by ${coverages.code})`,
+      balanceCents: sql<number>`coalesce(sum(${ledgerEntries.amountCents}), 0)::bigint`.mapWith(Number),
+      premiumCents: sql<number>`coalesce(sum(${ledgerEntries.amountCents}) filter (where ${inArray(ledgerEntries.type, ["premium_charge", "premium_reversal", "return_premium"])}), 0)::bigint`.mapWith(Number),
+      lastActivityAt: lastActivity.mapWith(policies.createdAt),
+    })
+    .from(policies)
+    .innerJoin(customers, eq(customers.id, policies.customerId))
+    .leftJoin(ledgerEntries, eq(ledgerEntries.policyId, policies.id))
+    .groupBy(policies.id, customers.id)
+    .orderBy(desc(lastActivity), desc(policies.policyNumber));
+
+  const kpis = { activePolicies: 0, premiumCents: 0, totalDueCents: 0, totalCreditCents: 0 };
+  for (const p of all) {
+    if (p.status === "active") kpis.activePolicies++;
+    kpis.premiumCents += p.premiumCents;
+    if (p.balanceCents > 0) kpis.totalDueCents += p.balanceCents;
+    if (p.balanceCents < 0) kpis.totalCreditCents -= p.balanceCents;
+  }
+  const q = search.trim().toLowerCase();
+  const rows = q ? all.filter((p) => p.policyNumber.toLowerCase().includes(q) || p.customerName.toLowerCase().includes(q)) : all;
+  return { rows, kpis };
 }

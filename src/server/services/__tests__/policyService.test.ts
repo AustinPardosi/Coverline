@@ -9,7 +9,7 @@ import { policies, users } from "@/server/db/schema";
 import { truncateAll } from "@/server/db/truncate";
 import { handleStripeEvent, listIntegrationEvents } from "@/server/services/eventService";
 import { applyPaymentIntent, startBankPayment, startCardPayment } from "@/server/services/paymentService";
-import { addCoverage, cancelPolicy, correctEffectiveDate, getPolicyWorkspace, issuePolicy, previewAddCoverage, previewCancellation, previewCorrection } from "@/server/services/policyService";
+import { addCoverage, cancelPolicy, correctEffectiveDate, getPolicyWorkspace, issuePolicy, listPolicies, previewAddCoverage, previewCancellation, previewCorrection } from "@/server/services/policyService";
 import { authenticate } from "@/server/services/userService";
 import { fakeStripe, stripeEvent } from "@/server/test/fakeStripe";
 
@@ -470,5 +470,57 @@ describe("cancel while money moves: GL only, unpaid", () => {
     // Previewed again with the payment in, the cancellation posts and refunds the unused $1,840.00.
     expect(await cancel(-184000, 184000)).toMatchObject({ refunds: [{ displayId: "RFD-000001", amountCents: 184000, status: "succeeded" }] });
     expect(await getPolicyWorkspace(policyId)).toMatchObject({ balanceCents: 0, premiumCents: 181000 });
+  });
+});
+
+describe("listPolicies (broker home)", () => {
+  /**
+   * CVL-2027-000001 Newco: the debrief scenario, Cyber then corrected to Mar 8 = a $35.00 credit (golden table).
+   * CVL-2027-000002 Brightpath: GL only, cancelled on the term start before paying = everything returned.
+   * CVL-2027-000003 Northwind: GL + Cyber from Jan 1, unpaid.
+   */
+  async function book() {
+    const stripe = fakeStripe();
+    const newcoId = await debriefScenario(stripe);
+    const cyber = (await getPolicyWorkspace(newcoId))!.coverages.find((c) => c.code === "CYBER")!;
+    await correctEffectiveDate(newcoId, { coverageId: cyber.id, newEffectiveDate: "2027-03-08", reason: "Broker keyed the wrong date", expectedNetCents: -3500 }, brokerId);
+
+    const brightpath = { ...newco({ email: "ops@brightpath.test", includeCyber: false, expectedNetCents: 365000 }), customer: { legalName: "Brightpath Labs Inc.", email: "ops@brightpath.test" } };
+    const { policyId: brightpathId } = await issuePolicy(brightpath, brokerId, { stripe });
+    await cancelPolicy(brightpathId, { cancelDate: "2027-01-01", reason: "Customer changed carrier", expectedNetCents: -365000, expectedRefundCents: 0 }, brokerId, { stripe });
+
+    await issuePolicy({ ...newco({ email: "ap@northwind.test" }), customer: { legalName: "Northwind Test Co", email: "ap@northwind.test" } }, brokerId, { stripe });
+  }
+
+  it("lists every policy, last activity first, with its customer, status, term, live coverages, balance and premium", async () => {
+    await book();
+    const { rows } = await listPolicies();
+
+    expect(rows.map((r) => [r.policyNumber, r.customerName, r.status, r.termStart, r.termEnd, r.cancelEffectiveDate, r.coverageCodes, r.balanceCents, r.premiumCents])).toEqual([
+      ["CVL-2027-000003", "Northwind Test Co", "active", "2027-01-01", "2028-01-01", null, ["GL", "CYBER"], 547500, 547500],
+      ["CVL-2027-000002", "Brightpath Labs Inc.", "cancelled", "2027-01-01", "2028-01-01", "2027-01-01", ["GL"], 0, 0],
+      ["CVL-2027-000001", "Newco Robotics Inc.", "active", "2027-01-01", "2028-01-01", null, ["GL", "CYBER"], -3500, 514500],
+    ]);
+    expect(rows[0].lastActivityAt).toBeInstanceOf(Date);
+  });
+
+  it("sums the whole book into the KPI strip: active policies, premium, total due and total credit", async () => {
+    await book();
+    expect((await listPolicies()).kpis).toEqual({ activePolicies: 2, premiumCents: 1062000, totalDueCents: 547500, totalCreditCents: 3500 });
+  });
+
+  it("searches by policy number or customer name, ignoring case; the KPIs still cover the whole book", async () => {
+    await book();
+    const numbers = async (search: string) => (await listPolicies(search)).rows.map((r) => r.policyNumber);
+
+    expect(await numbers("newco")).toEqual(["CVL-2027-000001"]);
+    expect(await numbers("cvl-2027-000002")).toEqual(["CVL-2027-000002"]);
+    expect(await numbers("  ")).toHaveLength(3);
+    expect(await numbers("nobody")).toEqual([]);
+    expect((await listPolicies("nobody")).kpis.activePolicies).toBe(2);
+  });
+
+  it("is empty with zero KPIs before any policy exists", async () => {
+    expect(await listPolicies()).toEqual({ rows: [], kpis: { activePolicies: 0, premiumCents: 0, totalDueCents: 0, totalCreditCents: 0 } });
   });
 });
