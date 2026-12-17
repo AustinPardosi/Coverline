@@ -2,6 +2,9 @@
 
 Newest at the top. Times are local (WIB, UTC+7). Entries marked "planning" were made on 2026-12-17 while writing the spec, before the 48-hour trial window started; their exact times were not recorded.
 
+## 2026-12-17 21:38 · A return premium's trace carries what was charged
+A return premium is charged − earned, not a pro-rata share of the unused days: the two can differ by a cent when a day count lands on an exact half cent (annual 100001 in a 366-day term, cancelled at day 183). So its `calc` describes the earned part (used days, coverage start to cancel date) and adds `chargedCents`; the trace shows charged − earned exactly, and Explain my bill finds every figure in its input. A return that rounds to zero (a tiny premium cancelled near the term end) posts no line, since the ledger refuses a zero amount.
+
 ## 2026-12-17 21:24 · Cache Components off
 Next 16.5's `create-next-app` turns on `cacheComponents` by default. Coverline leaves it off: every page reads the session cookie and live money data on each request, so there is nothing worth prerendering, and Cache Components refuses the `export const runtime = 'nodejs'` that the PDF routes need for `@react-pdf/renderer`. Pages stay plain dynamic Server Components. In the same file, `next dev` is told not to write an `AGENTS.md`: this repo keeps its agent rules in `CLAUDE.md`.
 

@@ -410,9 +410,10 @@ interface PlannedEntry {
   type: 'premium_charge' | 'premium_reversal' | 'return_premium';
   amountCents: Cents;
   effectiveDate: IsoDate;
-  coverageRef: string;          // existing coverage id or 'new'
+  coverageRef: string;          // existing coverage id, or a new coverage's ref ('new:GL', 'new:CYBER')
   reversesEntryId?: string;
-  calc?: { annualPremiumCents: Cents; coveredDays: number; termDays: number; from: IsoDate; to: IsoDate };
+  calc: { annualPremiumCents: Cents; coveredDays: number; termDays: number; from: IsoDate; to: IsoDate; chargedCents?: Cents };
+                                // return premium: coveredDays = used days, amount = -(chargedCents - proRata(...))
   description: string;          // 'Cyber Liability premium, Feb 22 2027 to Jan 1 2028 (313 days)'
 }
 
@@ -423,12 +424,13 @@ termEnd(start: IsoDate): IsoDate                                      // same da
 RATING_V1: Record<'GL' | 'CYBER', { annualCents: Cents; limitLabel: string }>
 
 // src/domain/engine.ts
-planIssue(input: { termStart: IsoDate; includeCyber: boolean }): Plan
+planIssue(input: { termStart: IsoDate; includeCyber: boolean }): Plan & { termEnd: IsoDate; termDays: number }
 planAddCoverage(s: PolicyState, input: { code: 'CYBER'; effectiveDate: IsoDate }): Plan
 planCorrection(s: PolicyState, input: { coverageId: string; newEffectiveDate: IsoDate }): Plan
 planCancellation(s: PolicyState, input: { cancelDate: IsoDate }): Plan & { refundCents: Cents }
 planRefundAllocation(s: PolicyState, amountCents: Cents): { paymentId: string; amountCents: Cents }[]
-buildStatement(entries: LedgerEntry[]): StatementRow[]               // adds running balance
+refundableCreditCents(s: PolicyState): Cents                         // credit - pending refunds, never below 0
+buildStatement(entries: LedgerEntry[]): StatementRow[]               // adds running balance and reversed-by
 
 interface Plan { entries: PlannedEntry[]; newCoverages: NewCoverage[]; supersedeCoverageIds: string[]; netCents: Cents }
 ```
