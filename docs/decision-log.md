@@ -2,6 +2,12 @@
 
 Newest at the top. Times are local (WIB, UTC+7). Entries marked "planning" were made on 2026-12-17 while writing the spec, before the 48-hour trial window started; their exact times were not recorded.
 
+## 2026-12-18 01:41 · One trace per line, built on the server for each audience
+`traceStatement(workspace, audience)` explains every statement line from its `calc`, its description and the transaction, payment, refund and email behind it. The policyholder version keeps the same sentence, formula and balance, but replaces IDs, Stripe/Mailtrap references and transaction type names with plain words ("A start date on your policy was corrected"). It is computed with the page, so opening the drawer needs no request. The policyholder policy page gets its statement with "Why this amount?" in this ticket; #17 builds the rest of that page.
+
+## 2026-12-18 01:41 · What the trace links
+A reversal links to the line it reverses, and a correction's new charge "replaces" the charge its reversal took back. A refund links to the payment line it returns money from, and that payment lists the refunds taken from it. A failed refund's reversal is explained as Stripe's answer, not as the cancellation that started the refund. The trace uses the timeline's labels ("Correction: effective date"), so SPEC's example reads with that label.
+
 ## 2026-12-18 01:33 · The policy list's KPIs cover the whole book
 Search narrows the table only; the KPI strip always sums every policy. "Premium" is the sum of policy premiums (earned premium for cancelled ones). "Total due" and "Total credit" add up positive and negative ledger balances; pending payments are not subtracted, as they are not on the ledger yet. The list loads every policy and searches in memory, which is fine at trial scale.
 
