@@ -1,4 +1,4 @@
-import { Document, Font, Page, StyleSheet, Text, View, renderToBuffer } from "@react-pdf/renderer";
+import { Document, Font, G, Page, Path, StyleSheet, Svg, Text, View, renderToBuffer } from "@react-pdf/renderer";
 import type { ReactElement, ReactNode } from "react";
 import type { Calc, Cents } from "@/domain/types";
 import { formatFormula, formatMoment, formatMoney } from "@/lib/format";
@@ -12,20 +12,36 @@ export type Insured = { legalName: string; addressLine1?: string | null; city?: 
 export type Head = { policyNumber: string; transactionDisplayId: string; recordedAt: Date; insured: Insured };
 export type Line = { description: string; calc: Calc | null; amountCents: Cents };
 
+// Design-system colours: ink, ink-muted, brand teal, line, marigold.
+const C = { ink: "#16201f", muted: "#5b6461", brand: "#155a52", line: "#dcd6c9", marigold: "#e8a33d" };
+
 export const s = StyleSheet.create({
-  page: { padding: 48, paddingBottom: 64, fontSize: 10, fontFamily: "Helvetica", color: "#111" },
-  banner: { fontSize: 8, color: "#555", borderBottom: "1 solid #ccc", paddingBottom: 6, marginBottom: 18 },
-  title: { fontSize: 18, fontFamily: "Helvetica-Bold", marginBottom: 2 },
-  muted: { color: "#555" },
+  page: { padding: 48, paddingBottom: 64, fontSize: 10, fontFamily: "Helvetica", color: C.ink },
+  masthead: { flexDirection: "row", alignItems: "center", borderBottom: `2 solid ${C.brand}`, paddingBottom: 8, marginBottom: 18 },
+  banner: { fontSize: 8, color: C.muted, marginLeft: 10 },
+  title: { fontSize: 18, fontFamily: "Helvetica-Bold", color: C.brand, marginBottom: 2 },
+  muted: { color: C.muted },
   section: { marginTop: 18 },
-  label: { fontSize: 8, color: "#555", textTransform: "uppercase", marginBottom: 3 },
-  row: { flexDirection: "row", borderBottom: "0.5 solid #ddd", paddingVertical: 5 },
+  label: { fontSize: 8, color: C.brand, fontFamily: "Helvetica-Bold", textTransform: "uppercase", marginBottom: 3 },
+  row: { flexDirection: "row", borderBottom: `0.5 solid ${C.line}`, paddingVertical: 5 },
   head: { fontFamily: "Helvetica-Bold" },
   grow: { flexGrow: 1, flexShrink: 1, paddingRight: 12 },
   amount: { width: 80, textAlign: "right" },
   total: { flexDirection: "row", justifyContent: "flex-end", marginTop: 8, fontFamily: "Helvetica-Bold" },
-  footer: { position: "absolute", bottom: 36, left: 48, right: 48, fontSize: 8, color: "#555" },
+  footer: { position: "absolute", bottom: 36, left: 48, right: 48, fontSize: 8, color: C.muted, borderTop: `0.5 solid ${C.line}`, paddingTop: 6 },
 });
+
+/** The Coverline mark (design-system/assets/Logos/coverline-mark.svg): the canopy arc over the policy line. */
+function Mark() {
+  return (
+    <Svg viewBox="0 0 35.41 19" style={{ width: 30, height: 16 }}>
+      <G transform="translate(1.703 -8.5)">
+        <Path d="M2.297 21.399A15 15 0 0 1 29.703 21.399" fill="none" stroke={C.marigold} strokeWidth={4} strokeLinecap="round" />
+        <Path d="M9 23.5H23" fill="none" stroke={C.ink} strokeWidth={4} strokeLinecap="round" />
+      </G>
+    </Svg>
+  );
+}
 
 /** Every Coverline document: the sandbox banner, its title, the transaction that made it, the insured, a footer. */
 export function Frame({ title, head, children }: { title: string; head: Head; children: ReactNode }) {
@@ -34,7 +50,10 @@ export function Frame({ title, head, children }: { title: string; head: Head; ch
   return (
     <Document title={`${title} ${head.policyNumber}`} author="Coverline">
       <Page size="LETTER" style={s.page}>
-        <Text style={s.banner}>Coverline test sandbox. This is a demo document, not real insurance.</Text>
+        <View style={s.masthead}>
+          <Mark />
+          <Text style={s.banner}>Coverline test sandbox. This is a demo document, not real insurance.</Text>
+        </View>
         <Text style={s.title}>{title}</Text>
         <Text style={s.muted}>{`Startup Liability · policy ${head.policyNumber} · transaction ${head.transactionDisplayId} recorded ${formatMoment(head.recordedAt)}`}</Text>
         <Section label="Named insured">
