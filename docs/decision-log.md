@@ -2,6 +2,12 @@
 
 Newest at the top. Times are local (WIB, UTC+7). Entries marked "planning" were made on 2026-12-17 while writing the spec, before the 48-hour trial window started; their exact times were not recorded.
 
+## 2026-12-18 01:27 · "New scenario policy" reuses the seeded Acme Robotics customer
+Each click issues a new policy (CVL-2027-000002, …) for the existing Acme Robotics customer, so `owner@acmerobotics.test` sees every copy. No new customer or login is created. If the seed has not run, the button says "Acme Robotics Inc. not found."
+
+## 2026-12-18 01:27 · The scenario checks the golden nets
+The scenario passes 365000 (GL) and 153000 (Cyber from Mar 1) as its expected nets, like a broker confirming a preview. If the rating ever changed, the button and the seed would stop with "Policy changed, preview again" instead of quietly building a different scenario.
+
 ## 2026-12-18 01:25 · PDFs print a minus as "-"
 Replaces the last sentence of the 01:15 "built-in Helvetica" entry. Endorsements and cancellation notices list their ledger lines with signs, like the statement, so negative amounts and return-premium formulas print with an ASCII hyphen ("-$1,840.00") instead of the "−" the font lacks. The screens keep "−".
 
