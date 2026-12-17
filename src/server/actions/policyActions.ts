@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireRole } from "@/server/auth/guards";
+import { getStripe } from "@/server/integrations/stripe";
 import * as policyService from "@/server/services/policyService";
 import { toFailure, type ActionResult } from "./result";
 
@@ -96,6 +97,35 @@ export async function correctEffectiveDate(policyId: string, formData: FormData)
     const data = await policyService.correctEffectiveDate(policyId, input.data, session.userId);
     revalidatePath(`/broker/policies/${policyId}`);
     return { ok: true, data };
+  } catch (error) {
+    return toFailure(error);
+  }
+}
+
+const CancellationInput = z.object({ cancelDate: day("Pick the cancel date.") });
+const ExpectedRefund = z.object({ expectedRefundCents: z.coerce.number().int().min(0) });
+
+/** Preview T4: the return premiums and the refund they leave, nothing written. */
+export async function previewCancellation(policyId: string, formData: FormData): Promise<ActionResult<policyService.MoneyPreview>> {
+  await requireRole("broker");
+  const input = CancellationInput.safeParse(Object.fromEntries(formData));
+  if (!input.success) return invalid(input.error);
+  try {
+    return { ok: true, data: await policyService.previewCancellation(policyId, input.data) };
+  } catch (error) {
+    return toFailure(error);
+  }
+}
+
+/** Confirm T4 with the net and the refund the broker previewed; the Stripe refunds start after commit. */
+export async function cancelPolicy(policyId: string, formData: FormData): Promise<ActionResult<{ transactionDisplayId: string }>> {
+  const session = await requireRole("broker");
+  const input = CancellationInput.extend(Confirmed.shape).extend(ExpectedRefund.shape).safeParse(Object.fromEntries(formData));
+  if (!input.success) return invalid(input.error);
+  try {
+    const { transactionDisplayId } = await policyService.cancelPolicy(policyId, input.data, session.userId, { stripe: getStripe() });
+    revalidatePath(`/broker/policies/${policyId}`);
+    return { ok: true, data: { transactionDisplayId } };
   } catch (error) {
     return toFailure(error);
   }

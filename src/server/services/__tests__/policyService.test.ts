@@ -1,15 +1,15 @@
 // Service seam: real Postgres (the Neon test branch), fake Stripe. Expected numbers from SPEC.
 import { hash } from "bcryptjs";
 import { beforeEach, describe, expect, it } from "vitest";
-import { EmailTakenError, InvalidCoverageError, InvalidDateError, NotFoundError, PolicyChangedError, PolicyNotActiveError, SameDateError } from "@/domain/errors";
+import { EmailTakenError, InvalidCoverageError, InvalidDateError, NotFoundError, PendingPaymentError, PolicyChangedError, PolicyNotActiveError, SameDateError } from "@/domain/errors";
 import { DEMO_PASSWORD } from "@/lib/demo";
 import { db } from "@/server/db/client";
 import { eq } from "drizzle-orm";
 import { policies, users } from "@/server/db/schema";
 import { truncateAll } from "@/server/db/truncate";
 import { handleStripeEvent, listIntegrationEvents } from "@/server/services/eventService";
-import { startCardPayment } from "@/server/services/paymentService";
-import { addCoverage, correctEffectiveDate, getPolicyWorkspace, issuePolicy, previewAddCoverage, previewCorrection } from "@/server/services/policyService";
+import { applyPaymentIntent, startBankPayment, startCardPayment } from "@/server/services/paymentService";
+import { addCoverage, cancelPolicy, correctEffectiveDate, getPolicyWorkspace, issuePolicy, previewAddCoverage, previewCancellation, previewCorrection } from "@/server/services/policyService";
 import { authenticate } from "@/server/services/userService";
 import { fakeStripe, stripeEvent } from "@/server/test/fakeStripe";
 
@@ -30,6 +30,17 @@ beforeEach(async () => {
     .returning();
   brokerId = broker.id;
 });
+
+/** The debrief scenario: GL from Jan 1 2027 (T1), Cyber added from Mar 1 (T2), paid in full by card (PAY-000001, $5,180.00). */
+async function debriefScenario(stripe = fakeStripe()) {
+  const { policyId } = await issuePolicy(newco({ includeCyber: false, expectedNetCents: 365000 }), brokerId, { stripe });
+  await addCoverage(policyId, { code: "CYBER", effectiveDate: "2027-03-01", reason: "Customer asked for Cyber", expectedNetCents: 153000 }, brokerId);
+  const customerId = (await getPolicyWorkspace(policyId))!.customer.id;
+  const { paymentId } = await startCardPayment({ policyId, customerId }, { stripe, appUrl: "https://coverline.test" });
+  const intent = stripe.pay([...stripe.sessions.keys()].at(-1)!);
+  await handleStripeEvent(stripeEvent(`evt_${paymentId}`, "payment_intent.succeeded", intent.id), { stripe });
+  return policyId;
+}
 
 describe("issuePolicy (T1)", () => {
   it("issues GL + Cyber from Jan 1 2027: CVL-2027-000001-T1 charges 365000 + 182500", async () => {
@@ -218,19 +229,8 @@ describe("correct the effective date (T3): the debrief scenario", () => {
   const correct = async (newEffectiveDate: string, expectedNetCents: number) =>
     correctEffectiveDate(policyId, { coverageId: (await liveCyber()).id, newEffectiveDate, reason: "Broker keyed the wrong date", expectedNetCents }, brokerId);
 
-  /** The policyholder pays the whole amount due by card (fake Stripe, real webhook pipeline). */
-  async function payInFull() {
-    const stripe = fakeStripe();
-    const { paymentId } = await startCardPayment({ policyId, customerId: (await workspace()).customer.id }, { stripe, appUrl: "https://coverline.test" });
-    const intent = stripe.pay([...stripe.sessions.keys()][0]);
-    await handleStripeEvent(stripeEvent(`evt_${paymentId}`, "payment_intent.succeeded", intent.id), { stripe });
-  }
-
-  // GL from Jan 1 2027 (T1), Cyber added from Mar 1 (T2), everything paid: balance 0.
   beforeEach(async () => {
-    ({ policyId } = await issuePolicy(newco({ includeCyber: false, expectedNetCents: 365000 }), brokerId, { stripe: fakeStripe() }));
-    await addCoverage(policyId, { code: "CYBER", effectiveDate: "2027-03-01", reason: "Customer asked for Cyber", expectedNetCents: 153000 }, brokerId);
-    await payInFull();
+    policyId = await debriefScenario(); // balance 0
   });
 
   it("Preview of Feb 22 shows the old charge reversed, the new charge and +$35.00, and writes nothing", async () => {
@@ -305,5 +305,170 @@ describe("correct the effective date (T3): the debrief scenario", () => {
     await db.update(policies).set({ status: "cancelled" }).where(eq(policies.id, policyId));
     await expect(correct("2027-02-22", 3500)).rejects.toThrow(PolicyNotActiveError);
     expect((await workspace()).timeline).toHaveLength(2);
+  });
+});
+
+describe("cancel the policy (T4): the debrief scenario, fully paid", () => {
+  let policyId: string;
+  let stripe: ReturnType<typeof fakeStripe>;
+  const workspace = async () => (await getPolicyWorkspace(policyId))!;
+
+  beforeEach(async () => {
+    stripe = fakeStripe();
+    policyId = await debriefScenario(stripe);
+  });
+
+  it("Preview of Jul 1 returns GL -$1,840.00 and Cyber -$920.00 and refunds $2,760.00 to PAY-000001, writing nothing", async () => {
+    expect(await previewCancellation(policyId, { cancelDate: "2027-07-01" })).toMatchObject({
+      lines: [
+        {
+          type: "return_premium",
+          amountCents: -184000,
+          effectiveDate: "2027-07-01",
+          description: "General Liability return premium, Jul 1 2027 to Jan 1 2028 (184 unused days)",
+          calc: { annualPremiumCents: 365000, coveredDays: 181, termDays: 365, chargedCents: 365000 },
+        },
+        {
+          type: "return_premium",
+          amountCents: -92000,
+          effectiveDate: "2027-07-01",
+          description: "Cyber Liability return premium, Jul 1 2027 to Jan 1 2028 (184 unused days)",
+          calc: { annualPremiumCents: 182500, coveredDays: 122, termDays: 365, chargedCents: 153000 },
+        },
+      ],
+      netCents: -276000,
+      balanceCents: 0,
+      newBalanceCents: -276000,
+      refundCents: 276000,
+      refunds: [{ paymentDisplayId: "PAY-000001", amountCents: 276000 }],
+    });
+    const ws = await workspace();
+    expect(ws.policy.status).toBe("active");
+    expect(ws.timeline).toHaveLength(2);
+    expect(ws.refunds).toEqual([]);
+  });
+
+  it("Confirm of Jul 1 posts T3, cancels the policy at once, ends its coverages on Jul 1 and refunds $2,760.00 after commit: balance $0.00", async () => {
+    const cancel = { cancelDate: "2027-07-01", reason: "Customer closed the business", expectedNetCents: -276000, expectedRefundCents: 276000 };
+    expect(await cancelPolicy(policyId, cancel, brokerId, { stripe })).toEqual({
+      transactionDisplayId: "CVL-2027-000001-T3",
+      refunds: [{ displayId: "RFD-000001", amountCents: 276000, status: "succeeded" }],
+    });
+
+    const ws = await workspace();
+    expect(ws.policy).toMatchObject({ status: "cancelled", cancelEffectiveDate: "2027-07-01" });
+    expect(ws.coverages.map((c) => [c.code, c.effectiveDate, c.endDate])).toEqual([
+      ["GL", "2027-01-01", "2027-07-01"],
+      ["CYBER", "2027-03-01", "2027-07-01"],
+    ]);
+    expect(ws.timeline.at(-1)).toMatchObject({ displayId: "CVL-2027-000001-T3", type: "cancellation", effectiveDate: "2027-07-01", reason: "Customer closed the business", netCents: -276000 });
+    expect(ws.statement.slice(-3).map((l) => [l.displayId, l.type, l.amountCents, l.balanceCents, l.transactionDisplayId])).toEqual([
+      ["L-000004", "return_premium", -184000, -184000, "CVL-2027-000001-T3"],
+      ["L-000005", "return_premium", -92000, -276000, "CVL-2027-000001-T3"],
+      ["L-000006", "refund", 276000, 0, "CVL-2027-000001-T3"],
+    ]);
+    expect(ws.refunds).toMatchObject([{ displayId: "RFD-000001", paymentDisplayId: "PAY-000001", amountCents: 276000, status: "succeeded" }]);
+    expect(stripe.calls.filter((c) => c.method === "refunds.create").map((c) => c.params)).toMatchObject([{ payment_intent: "pi_test_1", amount: 276000 }]);
+    expect(ws).toMatchObject({ balanceCents: 0, premiumCents: 242000 }); // earned: GL 181000 + Cyber 61000
+
+    await expect(cancelPolicy(policyId, cancel, brokerId, { stripe })).rejects.toThrow(PolicyNotActiveError);
+  });
+
+  it("cancelling on Feb 1, before Cyber starts, returns all of Cyber's charge: GL -$3,340.00, Cyber -$1,530.00, refund $4,870.00; Cyber ends where it starts", async () => {
+    const { refunds } = await cancelPolicy(policyId, { cancelDate: "2027-02-01", reason: "Customer changed carrier", expectedNetCents: -487000, expectedRefundCents: 487000 }, brokerId, { stripe });
+    expect(refunds).toEqual([{ displayId: "RFD-000001", amountCents: 487000, status: "succeeded" }]);
+
+    const ws = await workspace();
+    expect(ws.statement.filter((l) => l.type === "return_premium").map((l) => l.amountCents)).toEqual([-334000, -153000]);
+    // Never in force: zero days (Mar 1 to Mar 1) rather than an end before its start.
+    expect(ws.coverages.map((c) => [c.code, c.effectiveDate, c.endDate])).toEqual([
+      ["GL", "2027-01-01", "2027-02-01"],
+      ["CYBER", "2027-03-01", "2027-03-01"],
+    ]);
+    expect(ws).toMatchObject({ balanceCents: 0, premiumCents: 31000 }); // earned: GL 31 days
+  });
+
+  it("the term start is a flat cancellation; a date outside the term or a preview that no longer matches is refused, writing nothing", async () => {
+    expect(await previewCancellation(policyId, { cancelDate: "2027-01-01" })).toMatchObject({ netCents: -518000, refundCents: 518000 }); // everything back
+    const cancel = (cancelDate: string, expectedNetCents: number, expectedRefundCents: number) =>
+      cancelPolicy(policyId, { cancelDate, reason: "Customer closed the business", expectedNetCents, expectedRefundCents }, brokerId, { stripe });
+
+    await expect(previewCancellation(policyId, { cancelDate: "2026-12-18" })).rejects.toThrow(InvalidDateError);
+    await expect(cancel("2028-01-01", 0, 0)).rejects.toThrow(InvalidDateError);
+    await expect(cancel("2027-07-01", -276000, 270000)).rejects.toThrow(PolicyChangedError); // the refund differs
+    await expect(cancel("2027-07-01", -270000, 276000)).rejects.toThrow(PolicyChangedError); // the net differs
+
+    const ws = await workspace();
+    expect(ws.policy.status).toBe("active");
+    expect(ws.timeline).toHaveLength(2);
+    expect(ws.refunds).toEqual([]);
+    expect(stripe.calls.filter((c) => c.method === "refunds.create")).toEqual([]);
+  });
+});
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/** Runs `work` in a transaction and keeps it open, holding the locks it took, until release(). */
+async function holdOpen(work: (tx: Tx) => Promise<unknown>) {
+  let ready!: () => void;
+  let release!: () => void;
+  const held = new Promise<void>((r) => (ready = r));
+  const done = db.transaction(async (tx) => {
+    await work(tx);
+    ready();
+    await new Promise<void>((r) => (release = r));
+  });
+  await Promise.race([held, done]);
+  return { release: () => release(), done };
+}
+
+/** True when `p` has not settled after a moment: it is waiting on a lock. */
+const stillWaiting = (p: Promise<unknown>) => Promise.race([p.then(() => false, () => false), new Promise<boolean>((r) => setTimeout(() => r(true), 300))]);
+
+describe("cancel while money moves: GL only, unpaid", () => {
+  let policyId: string;
+  let customerId: string;
+  let stripe: ReturnType<typeof fakeStripe>;
+  const cancel = (expectedNetCents: number, expectedRefundCents: number) =>
+    cancelPolicy(policyId, { cancelDate: "2027-07-01", reason: "Customer closed the business", expectedNetCents, expectedRefundCents }, brokerId, { stripe });
+
+  beforeEach(async () => {
+    stripe = fakeStripe();
+    ({ policyId } = await issuePolicy(newco({ includeCyber: false, expectedNetCents: 365000 }), brokerId, { stripe }));
+    customerId = (await getPolicyWorkspace(policyId))!.customer.id;
+  });
+
+  it("is refused while a bank payment is pending, naming the payment", async () => {
+    await startBankPayment({ policyId, customerId, testOutcome: "processing" }, { stripe, request: { ipAddress: "127.0.0.1", userAgent: "vitest" } });
+    await expect(previewCancellation(policyId, { cancelDate: "2027-07-01" })).rejects.toThrow("Wait for PAY-000001 to settle before cancelling.");
+    await expect(cancel(-184000, 0)).rejects.toThrow(PendingPaymentError);
+  });
+
+  it("a payment webhook and a cancellation on the same policy wait for each other on the policy lock", async () => {
+    // The customer pays in Checkout while the broker cancels; the broker previewed before the money landed.
+    await startCardPayment({ policyId, customerId }, { stripe, appUrl: "https://coverline.test" });
+    const intent = stripe.pay([...stripe.sessions.keys()][0]);
+    expect(await previewCancellation(policyId, { cancelDate: "2027-07-01" })).toMatchObject({ netCents: -184000, refundCents: 0, newBalanceCents: 181000 });
+
+    // 1. The webhook is posting the payment and holds the lock: the cancellation waits for it,
+    //    then sees the payment (now a $1,840.00 refund, not $0.00) and refuses.
+    const webhook = await holdOpen((tx) => applyPaymentIntent(tx, intent));
+    const cancelling = cancel(-184000, 0);
+    expect(await stillWaiting(cancelling)).toBe(true);
+    webhook.release();
+    await webhook.done;
+    await expect(cancelling).rejects.toThrow(PolicyChangedError);
+
+    // 2. The cancellation holds the lock (it takes it first): a webhook arriving meanwhile waits for it.
+    const cancellation = await holdOpen((tx) => tx.select({ id: policies.id }).from(policies).where(eq(policies.id, policyId)).for("update"));
+    const redelivered = handleStripeEvent(stripeEvent("evt_redelivered", "payment_intent.succeeded", intent.id), { stripe });
+    expect(await stillWaiting(redelivered)).toBe(true);
+    cancellation.release();
+    await cancellation.done;
+    expect(await redelivered).toEqual({ status: 200, outcome: "already_applied" });
+
+    // Previewed again with the payment in, the cancellation posts and refunds the unused $1,840.00.
+    expect(await cancel(-184000, 184000)).toMatchObject({ refunds: [{ displayId: "RFD-000001", amountCents: 184000, status: "succeeded" }] });
+    expect(await getPolicyWorkspace(policyId)).toMatchObject({ balanceCents: 0, premiumCents: 181000 });
   });
 });

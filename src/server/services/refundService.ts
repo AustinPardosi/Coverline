@@ -1,7 +1,7 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { planRefundAllocation, refundableCreditCents } from "@/domain/engine";
 import { NotFoundError, PolicyChangedError, StripeUnavailableError } from "@/domain/errors";
-import type { Cents } from "@/domain/types";
+import type { Cents, PolicyState } from "@/domain/types";
 import { db } from "@/server/db/client";
 import { ledgerEntries, payments, policies, refunds } from "@/server/db/schema";
 import { idempotencyKey, type StripeGateway, type StripeRefund } from "@/server/integrations/stripe";
@@ -26,12 +26,26 @@ export async function refundCredit(policyId: string, input: { expectedRefundCent
     const amountCents = refundableCreditCents(state);
     if (amountCents === 0) return [];
     if (amountCents !== input.expectedRefundCents) throw new PolicyChangedError();
-    const slices = planRefundAllocation(state, amountCents);
-    return tx
-      .insert(refunds)
-      .values(slices.map((s) => ({ policyId, paymentId: s.paymentId, amountCents: s.amountCents, requestedByUserId: actorUserId })))
-      .returning();
+    return createRefunds(tx, state, amountCents, { actorUserId });
   });
+  return sendRefunds(rows, deps);
+}
+
+/**
+ * Inside the caller's transaction, after its policy lock: one refund row per allocation slice
+ * (succeeded payments, most left to refund first). `transactionId` = the cancellation that caused it.
+ */
+export async function createRefunds(tx: Tx, state: PolicyState, amountCents: Cents, by: { actorUserId: string; transactionId?: string }) {
+  if (amountCents === 0) return [];
+  const slices = planRefundAllocation(state, amountCents);
+  return tx
+    .insert(refunds)
+    .values(slices.map((s) => ({ policyId: state.policy.id, paymentId: s.paymentId, amountCents: s.amountCents, requestedByUserId: by.actorUserId, transactionId: by.transactionId })))
+    .returning();
+}
+
+/** After commit: one Stripe refund per row. One Stripe never answered stays pending for "Retry refund". */
+export async function sendRefunds(rows: Refund[], deps: { stripe: StripeGateway }) {
   const sent = [];
   for (const refund of rows) {
     try {

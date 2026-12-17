@@ -1,14 +1,15 @@
 import { hash } from "bcryptjs";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
-import { buildStatement, payableNowCents, planAddCoverage, planCorrection, planIssue, refundableCreditCents } from "@/domain/engine";
+import { buildStatement, payableNowCents, planAddCoverage, planCancellation, planCorrection, planIssue, planRefundAllocation, refundableCreditCents } from "@/domain/engine";
 import { EmailTakenError, NotFoundError, PolicyChangedError } from "@/domain/errors";
 import { RATING_V1 } from "@/domain/rating";
 import type { Calc, Cents, CoverageCode, IsoDate, Plan, PolicyState } from "@/domain/types";
 import { DEMO_PASSWORD } from "@/lib/demo";
 import { db } from "@/server/db/client";
 import { coverages, customers, ledgerEntries, payments, policies, policyTransactions, refunds, users } from "@/server/db/schema";
-import { getStripe, type StripeCustomers } from "@/server/integrations/stripe";
+import { getStripe, type StripeCustomers, type StripeGateway } from "@/server/integrations/stripe";
 import { ensureStripeCustomer } from "./customerService";
+import { createRefunds, sendRefunds } from "./refundService";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -159,7 +160,8 @@ function preview(state: PolicyState, plan: Plan) {
   const balanceCents = sum(state.entries);
   return { lines: plan.entries, netCents: plan.netCents, balanceCents, newBalanceCents: balanceCents + plan.netCents };
 }
-export type MoneyPreview = ReturnType<typeof preview>;
+/** Cancellation also shows the refund Confirm will start, slice by slice. */
+export type MoneyPreview = ReturnType<typeof preview> & { refundCents?: Cents; refunds?: { paymentDisplayId: string; amountCents: Cents }[] };
 
 export type AddCoverageInput = { code: CoverageCode; effectiveDate: IsoDate };
 
@@ -216,6 +218,49 @@ const COVERAGE_ORDER = { GL: 0, CYBER: 1 } as const;
 const PREMIUM_TYPES = new Set(["premium_charge", "premium_reversal", "return_premium"]);
 
 /** Everything the broker's policy workspace shows, or null when there is no such policy. */
+export type CancellationInput = { cancelDate: IsoDate };
+
+/** Preview T4: the return premiums, and the refund of the credit they leave, nothing written. */
+export async function previewCancellation(policyId: string, input: CancellationInput): Promise<MoneyPreview> {
+  const state = await loadState(db, policyId);
+  const plan = planCancellation(state, input);
+  const displayId = new Map(state.payments.map((p) => [p.id, p.displayId]));
+  const refunds = plan.refundCents > 0 ? planRefundAllocation(state, plan.refundCents) : [];
+  return {
+    ...preview(state, plan),
+    refundCents: plan.refundCents,
+    refunds: refunds.map((r) => ({ paymentDisplayId: displayId.get(r.paymentId)!, amountCents: r.amountCents })),
+  };
+}
+
+/**
+ * T4 under the policy lock: the return premiums post, the policy is cancelled at once (whatever the cancel
+ * date), its live coverages end on the cancel date, and the credit left becomes refund rows. Confirm must
+ * match both the net and the refund the broker previewed. The Stripe refunds go out after commit.
+ */
+export async function cancelPolicy(
+  policyId: string,
+  input: CancellationInput & { reason: string; expectedNetCents: Cents; expectedRefundCents: Cents },
+  actorUserId: string,
+  deps: { stripe: StripeGateway },
+) {
+  const { transactionDisplayId, rows } = await db.transaction(async (tx) => {
+    const state = await lockAndLoad(tx, policyId);
+    const plan = planCancellation(state, input);
+    if (plan.netCents !== input.expectedNetCents || plan.refundCents !== input.expectedRefundCents) throw new PolicyChangedError();
+    const t = await insertTransaction(tx, state, { type: "cancellation", effectiveDate: input.cancelDate, reason: input.reason, actorUserId, input });
+    await postPlan(tx, policyId, t.id, plan);
+    await tx.update(policies).set({ status: "cancelled", cancelEffectiveDate: input.cancelDate }).where(eq(policies.id, policyId));
+    await tx
+      .update(coverages)
+      .set({ endDate: sql`greatest(${coverages.effectiveDate}, ${input.cancelDate}::date)` }) // one not started yet: zero days, never before its start
+      .where(and(eq(coverages.policyId, policyId), isNull(coverages.supersededByTransactionId)));
+    const rows = await createRefunds(tx, state, plan.refundCents, { actorUserId, transactionId: t.id });
+    return { transactionDisplayId: t.displayId, rows };
+  });
+  return { transactionDisplayId, ...(await sendRefunds(rows, deps)) };
+}
+
 export async function getPolicyWorkspace(policyId: string) {
   if (!UUID.test(policyId)) return null;
   const [row] = await db
@@ -288,7 +333,7 @@ export async function getPolicyWorkspace(policyId: string) {
       reason: t.reason,
       correctsDisplayId: t.correctsTransactionId ? txn.get(t.correctsTransactionId)!.displayId : null,
       actorName,
-      netCents: sum(lines.filter((l) => l.transactionId === t.id)),
+      netCents: sum(lines.filter((l) => l.transactionId === t.id && PREMIUM_TYPES.has(l.type))), // what the broker previewed; a cancellation's refund line links to it too
     })),
     statement: buildStatement(
       lines.map((l) => ({
