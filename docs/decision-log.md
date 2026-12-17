@@ -2,6 +2,12 @@
 
 Newest at the top. Times are local (WIB, UTC+7). Entries marked "planning" were made on 2026-12-17 while writing the spec, before the 48-hour trial window started; their exact times were not recorded.
 
+## 2026-12-18 01:47 · The policyholder sees words, not records
+Coverage is one sentence per coverage that has not been replaced ("Cyber Liability ($1M aggregate) from Feb 22, 2027 to Jan 1, 2028."). A coverage that a cancellation ended on its start date "was cancelled before it started". Payments read "Card payment" or "Bank payment" with plain statuses (Not finished, Processing, Paid, Failed, Canceled) and no PAY- numbers. The policy number stays, because it is printed on every document. Refunds appear on the statement once Stripe confirms them; a separate refund list is left out.
+
+## 2026-12-18 01:47 · Home cards reuse the policy workspace
+Each card loads the same workspace as the policy page (balance, payable now, pending payments, latest document), so both pages always agree. That is one load per policy, which is fine for a customer's handful of policies.
+
 ## 2026-12-18 01:41 · One trace per line, built on the server for each audience
 `traceStatement(workspace, audience)` explains every statement line from its `calc`, its description and the transaction, payment, refund and email behind it. The policyholder version keeps the same sentence, formula and balance, but replaces IDs, Stripe/Mailtrap references and transaction type names with plain words ("A start date on your policy was corrected"). It is computed with the page, so opening the drawer needs no request. The policyholder policy page gets its statement with "Why this amount?" in this ticket; #17 builds the rest of that page.
 
