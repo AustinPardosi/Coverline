@@ -10,6 +10,7 @@ export default async function BrokerLayout({ children }: LayoutProps<"/broker">)
         role="Broker"
         links={[
           { href: "/broker", label: "Policies" },
+          { href: "/broker/customers/new", label: "New policy" },
           { href: "/broker/integrations", label: "Integration log" },
         ]}
       />

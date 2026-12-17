@@ -178,7 +178,7 @@ export function planRefundAllocation(s: PolicyState, amountCents: Cents): { paym
 }
 
 /** Lines in posting order, each with the running balance after it and the line that reversed it, if any. */
-export function buildStatement(entries: LedgerEntry[]): StatementRow[] {
+export function buildStatement<T extends LedgerEntry>(entries: T[]): (T & StatementRow)[] {
   const reversedBy = new Map(entries.filter((e) => e.reversesEntryId).map((e) => [e.reversesEntryId!, e.displayId]));
   let balanceCents = 0;
   return entries.map((e) => ({ ...e, balanceCents: (balanceCents += e.amountCents), reversedByDisplayId: reversedBy.get(e.id) ?? null }));

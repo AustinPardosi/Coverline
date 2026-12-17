@@ -1,0 +1,22 @@
+import Stripe from "stripe";
+
+let client: Stripe | undefined;
+
+/** The one Stripe client (test mode keys only), pinned to the API version the SDK was built for. */
+export function getStripe(): Stripe {
+  return (client ??= new Stripe(process.env.STRIPE_SECRET_KEY!, { apiVersion: "2026-11-18.endive" }));
+}
+
+/** The part of the Stripe client a service uses; the real client fits it and a test passes a fake. */
+export type StripeCustomers = {
+  customers: { create(params: Stripe.CustomerCreateParams, options: Stripe.RequestOptions): Promise<{ id: string }> };
+};
+
+/**
+ * Idempotency-Key for one Stripe POST. Display IDs alone repeat across `db:reset` and between dev and
+ * production (same Stripe sandbox), and Stripe replays a key's first response for 24 hours, so the
+ * row's UUID makes it unique. A retry of the same row sends the same key.
+ */
+export function idempotencyKey(row: { displayId: string; id: string }, action: string) {
+  return `${row.displayId}:${action}:${row.id}`;
+}
