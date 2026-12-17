@@ -2,6 +2,9 @@
 
 Newest at the top. Times are local (WIB, UTC+7). Entries marked "planning" were made on 2026-12-17 while writing the spec, before the 48-hour trial window started; their exact times were not recorded.
 
+## 2026-12-18 05:19 · Demo scenarios: a fresh policy in any golden state, in one click
+"New scenario policy" became a **Demo scenarios** menu on the broker home, so a reviewer can open every interesting state without doing the steps first: paid in full; Cyber corrected to Feb 22 ($35.00 due); Cyber corrected to Mar 8 ($35.00 credit, ready for Refund credit); GL raised to $2M/$4M from Jul 1 ($920.00 due); cancelled Jul 1 and $2,760.00 refunded. Each one is the paid scenario plus at most one more real action with the golden `expectedNetCents`, so the engine computes every number and a real Stripe test refund backs the cancelled one. No email is sent (Mailtrap's free plan has 50 a month). The seed still makes "paid in full". The Email to action box now names the three actions the AI can fill in, because "Suggest action" read as if it could do anything.
+
 ## 2026-12-18 05:16 · The statement as recorded after any transaction
 Effective dates and recorded dates are kept apart everywhere, so the broker can now see the statement as it stood right after any earlier transaction: the question an auditor or a disputing customer asks ("what did you bill us before the correction?").
 - **Cut by ledger seq, at the transaction's own last line** (its charges, reversals and return premiums, posted in its own DB transaction). Payments recorded before it are in; anything recorded after it, including the refund a cancellation starts, is out. Never by a date: lines are ordered by `seq`.

@@ -19,7 +19,11 @@ export function EmailToAction({ policyId }: { policyId: string }) {
             </span>
             Email to action
           </span>
-          <span className="text-sm text-ink-muted">Paste the customer&apos;s note. AI fills in the matching dialog; you still preview and confirm.</span>
+          <span className="text-sm text-ink-muted">
+            Paste a customer&apos;s email or call note. AI can pre-fill <strong className="font-medium text-ink">Add coverage</strong>,{" "}
+            <strong className="font-medium text-ink">Correct effective date</strong> or <strong className="font-medium text-ink">Cancel policy</strong>; for anything
+            else, use the buttons above. You still preview and confirm.
+          </span>
         </span>
         <textarea
           name="note"

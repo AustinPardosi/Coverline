@@ -68,7 +68,7 @@ Two roles share one app and one database; the role on the session decides which 
 
 The login page has two buttons, “Continue as broker” and “Continue as policyholder”, so reviewers switch roles in one click.
 
-**Seed data:** Acme Robotics with policy CVL-2027-000001 already paid, including a paid Cyber add-on: the exact starting point of the test scenario. The seed script makes real Stripe test payments so every seeded amount has a real Stripe ID behind it. It builds the policy through the same service as “New scenario policy”, at the real time it runs.
+**Seed data:** Acme Robotics with policy CVL-2027-000001 already paid, including a paid Cyber add-on: the exact starting point of the test scenario. The seed script makes real Stripe test payments so every seeded amount has a real Stripe ID behind it. It builds the policy through the same service as the “Demo scenarios” menu (“Paid in full”), at the real time it runs.
 
 **Every new customer gets a login.** When the broker creates a customer, Coverline also creates a policyholder user with the customer’s email and the demo password `Coverline-Demo-2026`, and shows both on the confirmation screen. That is how reviewers run the whole flow on a fresh customer, both roles included. If the email already has a login, issuing is refused (“That email already has a login; use another email”): one customer has one policyholder login and can have several policies, each with its own balance.
 
@@ -79,7 +79,7 @@ The login page has two buttons, “Continue as broker” and “Continue as poli
 Every amount in Coverline comes from one formula, rounded once to the cent and stored as whole cents. All money is USD.
 
 ```math
-\text{amount} = \operatorname{round}\left(\frac{\text{annual premium} \times \text{covered days}}{\text{term days}}\right)
+\text{amount} = \mathrm{round}\left(\frac{\text{annual premium} \times \text{covered days}}{\text{term days}}\right)
 ```
 
 **Rating table (`RATING_V1`)**
@@ -565,7 +565,7 @@ Mailtrap replaces Postmark because Postmark needs a sender domain you own and re
 
 - 50 emails a month; 1 sandbox that keeps only the newest 10 messages (older ones are pushed out); 1 email per 10 seconds (more are rejected with 429 or `550 too many emails per second`); 5 MB per email including attachments.
 - Coverline sends one email per broker action, about four per policy, so the month covers roughly a dozen full runs. To keep them for the build, the video and the reviewers:
-  - The seed and the “New scenario policy” button create documents but send no email.
+  - The seed and the demo scenarios create documents but send no email.
   - With `MAILTRAP_API_TOKEN` unset (leave it unset in `.env.local` unless you are testing email), nothing is sent and the email row shows `failed` with “Mailtrap not configured” and a Resend button.
   - A rejected send (429/550) leaves the row `failed` with Resend; nothing retries automatically.
   - Take the Mailtrap evidence screenshots as soon as the four emails of one policy land.
@@ -760,7 +760,7 @@ Seven screens. Broker screens should feel like an internal tool people live in a
 **Broker policy workspace**
 
 - **Header:** policy number, insured, status badge, term, balance as “Amount due $35.00” or “Credit $35.00”, policy premium (the sum of charges, reversals and return premiums; labelled “Earned premium” once cancelled).
-- **Actions:** Add coverage, Correct effective date (Cyber only), Cancel policy, Copy payment link (the policyholder’s policy page), Refund credit (only when there is refundable credit), Cancel pending payment (only while a bank payment is pending), New scenario policy.
+- **Actions:** Add coverage, Correct effective date (Cyber only), Cancel policy, Copy payment link (the policyholder’s policy page), Refund credit (only when there is refundable credit), Cancel pending payment (only while a bank payment is pending), Demo scenarios.
 - **Coverages card:** code, limit, annual premium, effective to end date, live or superseded (superseded rows greyed with “replaced by T3”).
 - **Tabs:**
    1. Timeline: T1 to Tn with type, effective date, recorded time, who, net amount, document link.
@@ -1082,7 +1082,7 @@ Most risks are setup problems in the first three hours; each has a fallback that
 | Neon transactions error | “No transactions support in neon-http driver” | You are on the HTTP driver: use `drizzle-orm/node-postgres` with a `pg` Pool as in Architecture |
 | Too many database connections on Vercel | Connection errors under a burst of requests | Keep the pooled `DATABASE_URL` for the app and register the pool with `attachDatabasePool` |
 | PDF rendering breaks on Vercel | Build or runtime error in `@react-pdf/renderer` | Set `runtime = 'nodejs'`; if it still fails, use `pdf-lib` with a plain layout |
-| Reviewers have already corrected the seeded policy | The scenario policy shows T3 already | A broker-only “New scenario policy” button that creates a fresh, fully paid copy with real Stripe test payments |
+| Reviewers have already corrected the seeded policy | The scenario policy shows T3 already | A broker-only “Demo scenarios” menu that creates a fresh copy with real Stripe test payments: fully paid, or one more real action on top (correction due or credit, limits raised, cancelled and refunded) |
 | Running out of time | Behind the plan at hour 12 | Follow the cut list in the build plan; never cut corrections, trace, tests or the decision log |
 | Mistakes from no sleep | Numbers that do not match the quick-reference table | Trust the unit tests and the table; take the 5-hour sleep the 48-hour window allows |
 

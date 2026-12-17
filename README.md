@@ -15,7 +15,7 @@
 [![Postgres](https://img.shields.io/badge/Postgres-Neon-4169e1?logo=postgresql&logoColor=white)](drizzle/)
 [![Stripe](https://img.shields.io/badge/Stripe-test_mode-635bff?logo=stripe&logoColor=white)](#integrations)
 [![Mailtrap](https://img.shields.io/badge/Mailtrap-Email_Sandbox-22d172)](#integrations)
-[![Tests](https://img.shields.io/badge/tests-240_passing-e8a33d?logo=vitest&logoColor=white)](#testing)
+[![Tests](https://img.shields.io/badge/tests-245_passing-e8a33d?logo=vitest&logoColor=white)](#testing)
 
 **[Live app](https://coverline-beta.vercel.app)** · **[Video](#try-it)** · **[Reviewer path](#reviewer-path-2-minutes)** · **[Decision log](docs/decision-log.md)** · **[Spec](docs/SPEC.md)**
 
@@ -69,7 +69,7 @@ The sign-in page has a one-click button for each role. Everything runs in test m
 ### Reviewer path (2 minutes)
 
 1. Sign in as the **broker** and open **CVL-2027-000001**. It is Acme Robotics' policy for 2027-01-01 to 2028-01-01, with General Liability from Jan 1 ($3,650.00) and Cyber from Mar 1 ($1,530.00). Both are paid with real Stripe test payments, so the balance is $0.00.
-   > If someone has already corrected it, click **New scenario policy** on the policy list for a fresh, fully paid copy.
+   > If someone has already corrected it, open **Demo scenarios** on the policy list and create **Paid in full** for a fresh copy.
 2. Click **Correct effective date**, choose **Feb 22, 2027**, type a reason (for example "Start date was Feb 22 per signed application") and click **Preview**. The engine shows two lines: a reversal of the old charge, −$1,530.00, and a new charge, +$1,565.00 (313 of 365 days). The net is **+$35.00**.
 3. Click **Confirm and post**. The original charge stays on the statement, struck through and marked as reversed, and the policy now shows **$35.00 due**. An endorsement PDF is emailed to the Mailtrap sandbox.
 4. Click the **+$1,565.00** line. The trace drawer shows the formula ($1,825.00 × 313 ÷ 365), the transaction behind the line, and the balance before and after it.
@@ -154,7 +154,7 @@ Rule of thumb: every day earlier adds $5.00, and every day later takes $5.00 off
 - **Documents** tab: PDFs, email status, **Check emails**, **Resend**
 - **Certificates of insurance:** proof of coverage for a customer or landlord, with additional insured on General Liability. Each has a public link that tells the holder whether the policy still matches it, or was changed, cancelled or expired
 - **Email to action** (AI): a note becomes a pre-filled form
-- **New scenario policy**: a fresh, fully paid demo copy
+- **Demo scenarios**: one click makes a fresh policy in a golden state (paid in full, correction with $35.00 due or credit, limits raised, cancelled and refunded) through the real actions and Stripe test cards
 
 </td>
 <td width="50%" valign="top">
@@ -472,7 +472,7 @@ Rules that matter are enforced as low in the stack as possible, so a bug in one 
 ```text
 src/domain/__tests__        79 tests   engine + money + earned premium: every golden number, exact to the cent
 src/lib/__tests__           16 tests   formatting (cents, signs, UTC dates, Stripe dashboard links)
-src/server/**/__tests__    145 tests   services on a real Postgres 18 (Docker); Stripe, Mailtrap and OpenRouter faked at the boundary
+src/server/**/__tests__    150 tests   services on a real Postgres 18 (Docker); Stripe, Mailtrap and OpenRouter faked at the boundary
 ```
 
 CI (GitHub Actions, `.github/workflows/ci.yml`) runs typecheck, lint and every test, services included on a Postgres 18 container, on each push to `main` and each pull request.
@@ -534,7 +534,7 @@ npm run dev                  # http://localhost:3000
 
 ```bash
 npm run test:db              # Postgres 18 in Docker on 127.0.0.1:54329, used only by the service tests
-npm test                     # 240 tests
+npm test                     # 245 tests
 npm run typecheck && npm run lint
 ```
 
