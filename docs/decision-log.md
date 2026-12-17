@@ -2,6 +2,15 @@
 
 Newest at the top. Times are local (WIB, UTC+7). Entries marked "planning" were made on 2026-12-17 while writing the spec, before the 48-hour trial window started; their exact times were not recorded.
 
+## 2026-12-18 01:25 · PDFs print a minus as "-"
+Replaces the last sentence of the 01:15 "built-in Helvetica" entry. Endorsements and cancellation notices list their ledger lines with signs, like the statement, so negative amounts and return-premium formulas print with an ASCII hyphen ("-$1,840.00") instead of the "−" the font lacks. The screens keep "−".
+
+## 2026-12-18 01:25 · A document can be stored without an email
+Every policy action takes `email: false`: the document is rendered and stored, and no email row is queued or sent. The seed and "New scenario policy" (#10) use it, as SPEC says they send no email; without it they would show `failed` "Mailtrap not configured" rows.
+
+## 2026-12-18 01:25 · The cancellation notice shows the refund as started
+The notice lists the refund rows the cancellation created (amount and the payment they go back to). Stripe answers after the document is stored, and documents are never re-rendered, so a refund that later fails does not change the notice; the policy page shows the failure and "Refund credit" starts a new refund.
+
 ## 2026-12-18 01:15 · A document is rendered inside its transaction
 The declarations PDF is rendered from the plan inside the T1 database transaction and stored in `documents.pdf` there, with its email row `queued`. So a document exists exactly when its transaction does, and it can only show that transaction's numbers. Rendering is in-process (no network), so the rule "no external calls inside a transaction" still holds; the email goes out after commit. Rendering adds a few milliseconds to each issue.
 
