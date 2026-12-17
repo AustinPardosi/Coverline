@@ -12,7 +12,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { RATING_V1 } from "@/domain/rating";
 import { DEMO_PASSWORD } from "@/lib/demo";
 import { formatDate, formatMoment, formatMoney } from "@/lib/format";
-import { addCoverage, previewAddCoverage } from "@/server/actions/policyActions";
+import { addCoverage, correctEffectiveDate, previewAddCoverage, previewCorrection } from "@/server/actions/policyActions";
 import { requireRole } from "@/server/auth/guards";
 import { getPolicyWorkspace } from "@/server/services/policyService";
 
@@ -23,6 +23,7 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
   if (!ws) notFound();
   const { policy, customer } = ws;
   const cancelled = policy.status === "cancelled";
+  const liveCyber = ws.coverages.find((c) => c.code === "CYBER" && !c.supersededBy);
 
   return (
     <div className="space-y-6">
@@ -68,7 +69,7 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
 
       {!cancelled && (
         <div className="flex flex-wrap gap-2">
-          {!ws.coverages.some((c) => c.code === "CYBER" && !c.supersededBy) && (
+          {!liveCyber && (
             <MoneyDialog
               trigger="Add coverage"
               title="Add coverage"
@@ -94,6 +95,29 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
               <label className="block space-y-1 text-sm">
                 <span>Reason</span>
                 <Input name="reason" placeholder="Customer asked for Cyber" />
+              </label>
+            </MoneyDialog>
+          )}
+          {liveCyber && (
+            <MoneyDialog
+              trigger="Correct effective date"
+              title="Correct Cyber's effective date"
+              confirmLabel="Confirm and post"
+              preview={previewCorrection.bind(null, policy.id)}
+              confirm={correctEffectiveDate.bind(null, policy.id)}
+            >
+              <input type="hidden" name="coverageId" value={liveCyber.id} />
+              <p className="text-sm">
+                {liveCyber.name} now starts on <strong>{formatDate(liveCyber.effectiveDate)}</strong>. Its charge is reversed and re-rated from
+                the new date to the term end. General Liability always starts on the term start.
+              </p>
+              <label className="block space-y-1 text-sm">
+                <span>New effective date</span>
+                <Input type="date" name="newEffectiveDate" min={policy.termStart} max={policy.termEnd} required />
+              </label>
+              <label className="block space-y-1 text-sm">
+                <span>Reason</span>
+                <Input name="reason" placeholder="Customer gave the wrong start date" />
               </label>
             </MoneyDialog>
           )}

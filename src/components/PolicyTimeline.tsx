@@ -30,7 +30,8 @@ export function PolicyTimeline({ timeline }: { timeline: PolicyWorkspace["timeli
             <TableCell className="font-mono text-xs">{t.displayId}</TableCell>
             <TableCell>
               {TRANSACTION_LABEL[t.type]}
-              {t.reason && <div className="text-xs text-muted-foreground">{t.reason}</div>}
+              {t.correctsDisplayId && <span className="text-xs text-muted-foreground"> · corrects {t.correctsDisplayId}</span>}
+              {t.reason && <div className="text-xs whitespace-normal text-muted-foreground">{t.reason}</div>}
             </TableCell>
             <TableCell>{formatDate(t.effectiveDate)}</TableCell>
             <TableCell className="text-muted-foreground">{formatMoment(t.recordedAt)}</TableCell>
