@@ -1,6 +1,6 @@
 // The trace drawer and "Why this amount?": every statement line explained from its calc, its description and the records behind it.
 // The broker gets IDs, Stripe and Mailtrap references; the policyholder gets the same numbers in plain words.
-import { formatDate, formatFormula, formatMoment, formatMoney, TRANSACTION_LABEL } from "@/lib/format";
+import { formatDate, formatFormula, formatMoment, formatMoney, TRANSACTION_LABEL, WHAT_HAPPENED } from "@/lib/format";
 import type { PolicyWorkspace } from "./policyService";
 
 export type Audience = "broker" | "policyholder";
@@ -17,12 +17,6 @@ export type Trace = {
   balanceAfterCents: number;
 };
 
-const WHAT_HAPPENED = {
-  new_business: "Your policy was issued",
-  add_coverage: "Coverage was added to your policy",
-  correct_effective_date: "A start date on your policy was corrected",
-  cancellation: "Your policy was cancelled",
-} as const;
 
 const how = (p: { method: string | null }) => (p.method === "us_bank_account" ? "bank" : "card");
 

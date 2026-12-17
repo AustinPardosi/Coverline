@@ -18,7 +18,8 @@ type Props = {
 
 /**
  * Every money action: form → Preview (writes nothing) → Confirm with the previewed net (and refund).
- * Editing a field drops the preview, so what is confirmed is always what was shown.
+ * Editing a field that changes money drops the preview, so what is confirmed is always what was shown. The reason does not change
+ * money, so it can be typed after Preview; every field (reason included) must be valid before Preview and Confirm.
  */
 export function MoneyDialog({ trigger, title, confirmLabel, children, preview, confirm, defaultOpen = false }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -36,7 +37,8 @@ export function MoneyDialog({ trigger, title, confirmLabel, children, preview, c
     setShown(null);
     setError(null);
   };
-  const run = (which: "preview" | "confirm") =>
+  const run = (which: "preview" | "confirm") => {
+    if (!form.current!.reportValidity()) return; // e.g. no reason yet: the browser says which field
     start(async () => {
       setStep(which);
       setError(null);
@@ -59,6 +61,7 @@ export function MoneyDialog({ trigger, title, confirmLabel, children, preview, c
         setError(result.error.message);
       }
     });
+  };
 
   return (
     <>
@@ -66,7 +69,7 @@ export function MoneyDialog({ trigger, title, confirmLabel, children, preview, c
         {trigger}
       </Button>
       <dialog ref={dialog} onClose={reset} className="m-auto w-full max-w-lg rounded-lg border bg-background p-0 text-foreground shadow-lg backdrop:bg-black/40">
-        <form ref={form} onChange={() => setShown(null)} onSubmit={(e) => e.preventDefault()} className="space-y-4 p-6">
+        <form ref={form} onChange={(e) => (e.nativeEvent.target as HTMLInputElement).name !== "reason" && setShown(null)} onSubmit={(e) => e.preventDefault()} className="space-y-4 p-6">
           <h2 className="text-lg font-semibold">{title}</h2>
           <fieldset disabled={pending} className="space-y-4">
             {children}

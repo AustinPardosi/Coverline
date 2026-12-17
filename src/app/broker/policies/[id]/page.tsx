@@ -13,7 +13,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { RATING_V1 } from "@/domain/rating";
 import { DEMO_PASSWORD } from "@/lib/demo";
-import { DOCUMENT_KIND, formatDate, formatMoment, formatMoney } from "@/lib/format";
+import { DOCUMENT_KIND, formatDate, formatMoment, formatMoney, stripeDashboardUrl } from "@/lib/format";
 import { checkEmails, resendEmail } from "@/server/actions/emailActions";
 import { addCoverage, cancelPolicy, correctEffectiveDate, previewAddCoverage, previewCancellation, previewCorrection } from "@/server/actions/policyActions";
 import { refundCredit, retryRefund } from "@/server/actions/refundActions";
@@ -24,6 +24,15 @@ import { getPolicyWorkspace } from "@/server/services/policyService";
 import { traceStatement } from "@/server/services/traceService";
 
 /** Inside a dialog an AI suggestion opened: what it relied on, and its id so confirming links the transaction. */
+function StripeLink({ id }: { id: string | null }) {
+  if (!id) return <span className="text-muted-foreground">—</span>;
+  return (
+    <a href={stripeDashboardUrl(id)} target="_blank" rel="noreferrer" className="font-mono text-xs underline underline-offset-4">
+      {id}
+    </a>
+  );
+}
+
 function FromAi({ suggestion }: { suggestion: Suggestion }) {
   return (
     <>
@@ -42,6 +51,7 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
   if (!ws) notFound();
   const { policy, customer } = ws;
   const cancelled = policy.status === "cancelled";
+  const lastDay = new Date(Date.parse(policy.termEnd) - 86_400_000).toISOString().slice(0, 10); // the term end itself is not covered
   const liveCyber = ws.coverages.find((c) => c.code === "CYBER" && !c.supersededBy);
   const aiOn = !cancelled && getAi() !== null; // no OpenRouter key: no Email to action
   const suggestion = aiOn && typeof suggestionId === "string" ? await getOpenSuggestion(suggestionId, policy.id) : null;
@@ -68,6 +78,12 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
           </div>
           <p>
             {customer.legalName} <span className="text-sm text-muted-foreground">· {customer.displayId}</span>
+            {customer.stripeCustomerId && (
+              <span className="text-sm text-muted-foreground">
+                {" · "}
+                <StripeLink id={customer.stripeCustomerId} />
+              </span>
+            )}
           </p>
           <p className="text-sm text-muted-foreground">
             Term {formatDate(policy.termStart)} to {formatDate(policy.termEnd)} ({policy.termDays} days)
@@ -111,14 +127,14 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
             </label>
             <label className="block space-y-1 text-sm">
               <span>Effective date</span>
-              <Input type="date" name="effectiveDate" min={policy.termStart} max={policy.termEnd} defaultValue={add?.effectiveDate} required />
+              <Input type="date" name="effectiveDate" min={policy.termStart} max={lastDay} defaultValue={add?.effectiveDate} required />
               <span className="block text-xs text-muted-foreground">
                 Inside the term, {formatDate(policy.termStart)} to {formatDate(policy.termEnd)}. It runs to the term end.
               </span>
             </label>
             <label className="block space-y-1 text-sm">
               <span>Reason</span>
-              <Input name="reason" placeholder="Customer asked for Cyber" defaultValue={add?.reason} />
+              <Input name="reason" required placeholder="e.g. Customer asked for Cyber" defaultValue={add?.reason} />
             </label>
           </MoneyDialog>
         )}
@@ -140,11 +156,11 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
             </p>
             <label className="block space-y-1 text-sm">
               <span>New effective date</span>
-              <Input type="date" name="newEffectiveDate" min={policy.termStart} max={policy.termEnd} defaultValue={correct?.effectiveDate} required />
+              <Input type="date" name="newEffectiveDate" min={policy.termStart} max={lastDay} defaultValue={correct?.effectiveDate} required />
             </label>
             <label className="block space-y-1 text-sm">
               <span>Reason</span>
-              <Input name="reason" placeholder="Customer gave the wrong start date" defaultValue={correct?.reason} />
+              <Input name="reason" required placeholder="e.g. Customer gave the wrong start date" defaultValue={correct?.reason} />
             </label>
           </MoneyDialog>
         )}
@@ -165,14 +181,14 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
             </p>
             <label className="block space-y-1 text-sm">
               <span>Cancel date</span>
-              <Input type="date" name="cancelDate" min={policy.termStart} max={policy.termEnd} defaultValue={cancel?.effectiveDate} required />
+              <Input type="date" name="cancelDate" min={policy.termStart} max={lastDay} defaultValue={cancel?.effectiveDate} required />
               <span className="block text-xs text-muted-foreground">
                 Inside the term. {formatDate(policy.termStart)} returns everything.
               </span>
             </label>
             <label className="block space-y-1 text-sm">
               <span>Reason</span>
-              <Input name="reason" placeholder="Customer closed the business" defaultValue={cancel?.reason} />
+              <Input name="reason" required placeholder="e.g. Customer closed the business" defaultValue={cancel?.reason} />
             </label>
           </MoneyDialog>
         )}
@@ -247,6 +263,7 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
                   <TableHead>Payment</TableHead>
                   <TableHead>Method</TableHead>
                   <TableHead>Status</TableHead>
+                  <TableHead>Stripe</TableHead>
                   <TableHead className="text-right">Amount</TableHead>
                   <TableHead>Started</TableHead>
                   <TableHead>Stripe said</TableHead>
@@ -260,6 +277,9 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
                     <TableCell>{p.method === "us_bank_account" ? "Bank" : "Card"}</TableCell>
                     <TableCell>
                       <StatusBadge status={p.status} />
+                    </TableCell>
+                    <TableCell>
+                      <StripeLink id={p.stripePaymentIntentId} />
                     </TableCell>
                     <TableCell className="text-right">
                       <Money cents={p.amountCents} />
@@ -279,6 +299,7 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
                   <TableHead>Refund</TableHead>
                   <TableHead>From</TableHead>
                   <TableHead>Status</TableHead>
+                  <TableHead>Stripe</TableHead>
                   <TableHead className="text-right">Amount</TableHead>
                   <TableHead>Requested</TableHead>
                   <TableHead>Stripe said</TableHead>
@@ -292,6 +313,9 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
                     <TableCell className="font-mono">{r.paymentDisplayId}</TableCell>
                     <TableCell>
                       <StatusBadge status={r.status} />
+                    </TableCell>
+                    <TableCell>
+                      <StripeLink id={r.stripeRefundId} />
                     </TableCell>
                     <TableCell className="text-right">
                       <Money cents={r.amountCents} />

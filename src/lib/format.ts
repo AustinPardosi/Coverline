@@ -9,6 +9,14 @@ export const TRANSACTION_LABEL = {
   cancellation: "Cancellation",
 } as const;
 
+/** A policy transaction as the policyholder reads it (history, "Why this amount?"). */
+export const WHAT_HAPPENED = {
+  new_business: "Your policy was issued",
+  add_coverage: "Coverage was added to your policy",
+  correct_effective_date: "A start date on your policy was corrected",
+  cancellation: "Your policy was cancelled",
+} as const;
+
 /** A document's kind as both broker and policyholder read it. */
 export const DOCUMENT_KIND = { declarations: "Declarations", endorsement: "Endorsement", cancellation_notice: "Cancellation notice" } as const;
 
@@ -38,4 +46,10 @@ export function formatMoment(at: Date): string {
 export function formatFormula(calc: Calc): string {
   const earned = `${formatMoney(calc.annualPremiumCents)} × ${calc.coveredDays} ÷ ${calc.termDays}`;
   return calc.chargedCents === undefined ? earned : `−(${formatMoney(calc.chargedCents)} − ${earned})`;
+}
+
+/** A Stripe test-mode object in the dashboard. Stripe redirects /test/... to the signed-in sandbox (checked 2026-12-18). */
+export function stripeDashboardUrl(id: string): string {
+  const kind = id.startsWith("cus_") ? "customers" : id.startsWith("re_") ? "refunds" : "payments";
+  return `https://dashboard.stripe.com/test/${kind}/${id}`;
 }

@@ -4,7 +4,7 @@ import { ExplainBill } from "@/components/ExplainBill";
 import { Money } from "@/components/Money";
 import { StatusBadge } from "@/components/StatusBadge";
 import { TraceDrawer } from "@/components/TraceDrawer";
-import { DOCUMENT_KIND, formatDate, formatMoment } from "@/lib/format";
+import { DOCUMENT_KIND, formatDate, formatMoment, WHAT_HAPPENED } from "@/lib/format";
 import { requireRole } from "@/server/auth/guards";
 import { getAi } from "@/server/integrations/openrouter";
 import { coverageInWords } from "@/server/services/accountService";
@@ -13,6 +13,8 @@ import { traceStatement } from "@/server/services/traceService";
 
 // Payment statuses as the policyholder reads them.
 const PAYMENT_STATUS = { open: "Not finished", pending: "Processing", succeeded: "Paid", failed: "Failed", canceled: "Canceled" } as const;
+// The day something was recorded, in UTC like every date here.
+const recordedOn = (at: Date) => formatDate(at.toISOString().slice(0, 10));
 
 export default async function Page({ params }: PageProps<"/account/policies/[id]">) {
   const session = await requireRole("policyholder");
@@ -48,6 +50,23 @@ export default async function Page({ params }: PageProps<"/account/policies/[id]
       </section>
 
       <section className="space-y-2">
+        <h2 className="font-medium">History</h2>
+        <ol className="divide-y rounded-lg border text-sm">
+          {ws.timeline.map((t) => (
+            <li key={t.id} className="space-y-0.5 p-3">
+              <div className="flex flex-wrap items-baseline gap-x-3">
+                <span className="font-medium">{WHAT_HAPPENED[t.type]}</span>
+                <span className="text-muted-foreground">
+                  Effective {formatDate(t.effectiveDate)} · recorded {recordedOn(t.recordedAt)}
+                </span>
+              </div>
+              {t.reason && <p className="text-muted-foreground">{t.reason}</p>}
+            </li>
+          ))}
+        </ol>
+      </section>
+
+      <section className="space-y-2">
         <h2 className="font-medium">Statement</h2>
         {lines.length > 0 && getAi() !== null && <ExplainBill policyId={policy.id} />}
         {lines.length === 0 ? (
@@ -56,7 +75,10 @@ export default async function Page({ params }: PageProps<"/account/policies/[id]
           <ul className="divide-y rounded-lg border text-sm">
             {lines.map((t, i) => (
               <li key={t.lineId} className="flex flex-wrap items-center gap-x-3 gap-y-1 p-3">
-                <span className="w-28 text-muted-foreground">{formatDate(ws.statement[i].effectiveDate)}</span>
+                <span className="w-36 text-muted-foreground">
+                  <span className="block">{formatDate(ws.statement[i].effectiveDate)}</span>
+                  <span className="block text-xs">recorded {recordedOn(ws.statement[i].postedAt)}</span>
+                </span>
                 <span>{t.title}</span>
                 <Money cents={t.amountCents} signed className="ml-auto" />
                 <TraceDrawer trace={t} className="text-muted-foreground underline underline-offset-4">

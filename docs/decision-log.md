@@ -2,6 +2,17 @@
 
 Newest at the top. Times are local (WIB, UTC+7). Entries marked "planning" were made on 2026-12-17 while writing the spec, before the 48-hour trial window started; their exact times were not recorded.
 
+## 2026-12-18 02:28 · Review fixes: Replay, Stripe links, the reason field, the policyholder history
+From the rubric review (#21).
+- **Replay.** A replayed event that was already handled now says "Duplicate ignored: already handled, nothing changed." The handler adds `duplicate: true` only on a repeat delivery.
+- **Stripe links.** Stripe IDs link to `https://dashboard.stripe.com/test/{payments|refunds|customers}/<id>`. Stripe redirects that URL to the signed-in sandbox; I checked it on 2026-12-18 with a real `pi_`, `re_` and `cus_`. A card payment shows no link until Checkout creates its PaymentIntent.
+- **The reason field.** The reason is required before Preview and Confirm (native validation). Editing only the reason keeps the preview, because it does not change money; any other field still drops it.
+- **Date pickers.** They stop at the day before the term end, which is not covered.
+- **Policyholder history.** The policyholder page lists every transaction in plain words, with the effective date, the recorded date and the broker's reason. Each statement line shows both of its dates.
+
+## 2026-12-18 02:28 · Integration log evidence comes from production
+`npm run evidence:export` writes the whole log to `docs/evidence/integration-log.json`, with `client_secret` values redacted. The dev branch has had no webhooks since the #10 reset, so the file is exported from production after the recorded demo run, which has webhooks, a refund, Mailtrap read-backs and a Replay.
+
 ## 2026-12-18 02:09 · Explain my bill falls back to a standard explanation, never to "AI unavailable"
 The policyholder asked a question, so they always get an answer. If the model fails, times out, breaks the schema (Zod wants 3 to 5 sentences) or writes a dollar amount that is not in its input, the page shows a standard explanation built from the same statement (premium, paid, refunded, what is left) and says which kind it is. The check is literal: every `$` amount in the answer must appear in the JSON the model was sent ("$35" matches $35.00), so a total the model works out itself is rejected even when the arithmetic is right. With no OpenRouter key the button is hidden; the service still returns the standard explanation and logs nothing, because no call was made. A failed call now logs its real cause (e.g. a timeout), not only "AI unavailable".
 

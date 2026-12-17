@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatDate, formatFormula, formatMoney } from "../format";
+import { formatDate, formatFormula, formatMoney, stripeDashboardUrl } from "../format";
 
 describe("formatMoney: integer cents to dollars, at the UI edge", () => {
   it.each([
@@ -28,5 +28,15 @@ describe("formatFormula: how a premium line was computed", () => {
     expect(formatFormula({ annualPremiumCents: 365000, coveredDays: 181, termDays: 365, from: "2027-01-01", to: "2027-07-01", chargedCents: 365000 })).toBe(
       "−($3,650.00 − $3,650.00 × 181 ÷ 365)",
     );
+  });
+});
+
+describe("stripeDashboardUrl: test-mode links that open in the signed-in sandbox", () => {
+  it.each([
+    ["pi_3UnjNRCeOvfe9nkU1B92FiYz", "https://dashboard.stripe.com/test/payments/pi_3UnjNRCeOvfe9nkU1B92FiYz"],
+    ["re_3UniumCeOvfe9nkU1TGRYSqI", "https://dashboard.stripe.com/test/refunds/re_3UniumCeOvfe9nkU1TGRYSqI"],
+    ["cus_VpO96DL9od3hgJ", "https://dashboard.stripe.com/test/customers/cus_VpO96DL9od3hgJ"],
+  ])("%s", (id, url) => {
+    expect(stripeDashboardUrl(id)).toBe(url);
   });
 });
