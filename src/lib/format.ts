@@ -9,6 +9,9 @@ export const TRANSACTION_LABEL = {
   cancellation: "Cancellation",
 } as const;
 
+/** A document's kind as both broker and policyholder read it. */
+export const DOCUMENT_KIND = { declarations: "Declarations", endorsement: "Endorsement", cancellation_notice: "Cancellation notice" } as const;
+
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /** 365000 -> '$3,650.00'; negative -> '−$35.00'; `signed` adds '+' to positive amounts. */

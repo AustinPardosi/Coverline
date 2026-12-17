@@ -12,7 +12,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { RATING_V1 } from "@/domain/rating";
 import { DEMO_PASSWORD } from "@/lib/demo";
-import { formatDate, formatMoment, formatMoney } from "@/lib/format";
+import { DOCUMENT_KIND, formatDate, formatMoment, formatMoney } from "@/lib/format";
 import { checkEmails, resendEmail } from "@/server/actions/emailActions";
 import { addCoverage, cancelPolicy, correctEffectiveDate, previewAddCoverage, previewCancellation, previewCorrection } from "@/server/actions/policyActions";
 import { refundCredit, retryRefund } from "@/server/actions/refundActions";
@@ -20,7 +20,6 @@ import { requireRole } from "@/server/auth/guards";
 import { getPolicyWorkspace } from "@/server/services/policyService";
 import { traceStatement } from "@/server/services/traceService";
 
-const DOCUMENT_KIND = { declarations: "Declarations", endorsement: "Endorsement", cancellation_notice: "Cancellation notice" } as const;
 
 export default async function PolicyWorkspacePage({ params, searchParams }: PageProps<"/broker/policies/[id]">) {
   await requireRole("broker");

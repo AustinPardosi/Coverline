@@ -1,23 +1,24 @@
 import { notFound } from "next/navigation";
+import { AmountDue } from "@/components/AmountDue";
 import { Money } from "@/components/Money";
-import { PayByBankForm } from "@/components/PayByBankForm";
-import { PayByCardButton } from "@/components/PayByCardButton";
 import { StatusBadge } from "@/components/StatusBadge";
 import { TraceDrawer } from "@/components/TraceDrawer";
-import { formatDate, formatMoment, formatMoney } from "@/lib/format";
+import { DOCUMENT_KIND, formatDate, formatMoment } from "@/lib/format";
 import { requireRole } from "@/server/auth/guards";
+import { coverageInWords } from "@/server/services/accountService";
 import { getPolicyWorkspace } from "@/server/services/policyService";
 import { traceStatement } from "@/server/services/traceService";
+
+// Payment statuses as the policyholder reads them.
+const PAYMENT_STATUS = { open: "Not finished", pending: "Processing", succeeded: "Paid", failed: "Failed", canceled: "Canceled" } as const;
 
 export default async function Page({ params }: PageProps<"/account/policies/[id]">) {
   const session = await requireRole("policyholder");
   const { id } = await params;
   const ws = await getPolicyWorkspace(id);
   if (!ws || ws.customer.id !== session.customerId) notFound();
-  const { policy, balanceCents, payableNowCents, payments } = ws;
-  const pending = payments.filter((p) => p.status === "pending");
+  const { policy, payments, documents } = ws;
   const lines = traceStatement(ws, "policyholder");
-  const how = (p: (typeof payments)[number]) => (p.method === "us_bank_account" ? "by bank" : "by card");
 
   return (
     <div className="space-y-6">
@@ -31,29 +32,18 @@ export default async function Page({ params }: PageProps<"/account/policies/[id]
         </p>
       </header>
 
-      <section className="space-y-3 rounded-lg border p-5">
-        <p className="text-sm text-muted-foreground">{balanceCents < 0 ? "Credit" : "Amount due"}</p>
-        <Money cents={Math.abs(balanceCents)} className="text-3xl font-semibold" />
-        {payableNowCents > 0 && (
-          <div className="space-y-3">
-            {pending.length > 0 && <p className="text-sm">You can pay {formatMoney(payableNowCents)} now.</p>}
-            <PayByCardButton policyId={policy.id} />
-            <PayByBankForm policyId={policy.id} />
-          </div>
-        )}
+      <section className="rounded-lg border p-5">
+        <AmountDue policyId={policy.id} balanceCents={ws.balanceCents} payableNowCents={ws.payableNowCents} pendingPayments={payments.filter((p) => p.status === "pending")} />
       </section>
 
-      {pending.length > 0 && (
-        <section aria-label="Payments in progress" className="space-y-1 rounded-lg border border-dashed p-4 text-sm">
-          <p className="font-medium">Payment in progress</p>
-          {pending.map((p) => (
-            <p key={p.id}>
-              {formatMoney(p.amountCents)} {how(p)}, started {formatMoment(p.createdAt)} ({p.displayId}). Bank payments can take a few days;
-              until then there is nothing more to pay for it.
-            </p>
+      <section className="space-y-2">
+        <h2 className="font-medium">Coverage</h2>
+        <ul className="space-y-1 rounded-lg border p-3 text-sm">
+          {coverageInWords(ws.coverages).map((line) => (
+            <li key={line}>{line}</li>
           ))}
-        </section>
-      )}
+        </ul>
+      </section>
 
       <section className="space-y-2">
         <h2 className="font-medium">Statement</h2>
@@ -82,12 +72,31 @@ export default async function Page({ params }: PageProps<"/account/policies/[id]
         ) : (
           <ul className="divide-y rounded-lg border text-sm">
             {payments.map((p) => (
-              <li key={p.id} className="flex items-center gap-3 p-3">
-                <span className="font-mono">{p.displayId}</span>
-                <span className="text-muted-foreground">{how(p)}</span>
-                <StatusBadge status={p.status} label={p.status === "open" ? "Not paid" : undefined} />
+              <li key={p.id} className="flex flex-wrap items-center gap-3 p-3">
+                <span className="text-muted-foreground">{formatMoment(p.createdAt)}</span>
+                <span>{p.method === "us_bank_account" ? "Bank payment" : "Card payment"}</span>
+                <StatusBadge status={p.status} label={PAYMENT_STATUS[p.status]} />
                 {p.failureMessage && <span className="text-muted-foreground">{p.failureMessage}</span>}
                 <Money cents={p.amountCents} className="ml-auto" />
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="space-y-2">
+        <h2 className="font-medium">Documents</h2>
+        {documents.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No documents yet.</p>
+        ) : (
+          <ul className="divide-y rounded-lg border text-sm">
+            {documents.map((d) => (
+              <li key={d.id} className="flex flex-wrap items-center gap-3 p-3">
+                <span>{DOCUMENT_KIND[d.kind]}</span>
+                <span className="text-muted-foreground">{formatMoment(d.createdAt)}</span>
+                <a href={`/api/documents/${d.id}`} target="_blank" rel="noreferrer" className="ml-auto underline underline-offset-4">
+                  Download PDF
+                </a>
               </li>
             ))}
           </ul>

@@ -24,7 +24,7 @@ export default async function Page({ searchParams }: PageProps<"/account/payment
     <div className="space-y-3">
       {payment.status === "open" && <meta httpEquiv="refresh" content="3" />}
       <h1 className="text-xl font-semibold">
-        Payment {payment.displayId}: {formatMoney(payment.amountCents)} for {policyNumber}
+        Your payment of {formatMoney(payment.amountCents)} for policy {policyNumber}
       </h1>
       <p role="status">{MESSAGE[payment.status]}</p>
       {payment.failureMessage && <p className="text-sm text-muted-foreground">Stripe said: {payment.failureMessage}</p>}
