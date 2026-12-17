@@ -315,6 +315,19 @@ describe("cancelPendingPayment", () => {
     expect(await listIntegrationEvents()).toContainEqual(expect.objectContaining({ type: "POST /v1/payment_intents", externalId: intentId, deliveryCount: 1 }));
   });
 
+  it("a debit Stripe will no longer cancel says so with Stripe's reason, not 'try again', and stays pending for its webhook", async () => {
+    const { stripe, paymentId } = await payByBank("insufficient_funds");
+    stripe.refuseCancels();
+
+    await expect(cancelPendingPayment(paymentId, { stripe })).rejects.toThrow(
+      "Stripe refused to cancel PAY-000001: You cannot cancel this PaymentIntent because the debit is being processed. It stays pending until the bank answers.",
+    );
+    expect((await workspace()).payments[0].status).toBe("pending");
+    expect(await listIntegrationEvents()).toContainEqual(
+      expect.objectContaining({ type: "POST /v1/payment_intents/:id/cancel", outcome: "error", error: "[req_test_1] You cannot cancel this PaymentIntent because the debit is being processed." }),
+    );
+  });
+
   it("refuses a payment that is not pending", async () => {
     const { stripe, paymentId } = await checkout();
     await expect(cancelPendingPayment(paymentId, { stripe })).rejects.toThrow(NotFoundError);

@@ -61,6 +61,10 @@ export class StripeUnavailableError extends DomainError {
     super(message);
   }
 }
+/** Stripe answered and said no (a 400): trying again with the same call cannot help. The message carries Stripe's reason. */
+export class StripeRefusedError extends DomainError {
+  name = "StripeRefusedError";
+}
 /** OpenRouter is not configured, did not answer in time, or answered something unusable. Everything still works by hand. */
 export class AiUnavailableError extends DomainError {
   name = "AiUnavailableError";

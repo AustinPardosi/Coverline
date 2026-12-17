@@ -1,10 +1,10 @@
 import { and, eq, sql } from "drizzle-orm";
 import type Stripe from "stripe";
 import { payableNowCents } from "@/domain/engine";
-import { NotFoundError, NothingToPayError, StripeUnavailableError } from "@/domain/errors";
+import { NotFoundError, NothingToPayError, StripeRefusedError, StripeUnavailableError } from "@/domain/errors";
 import { db } from "@/server/db/client";
 import { ledgerEntries, payments, policies } from "@/server/db/schema";
-import { idempotencyKey, type StripeCheckoutSession, type StripeGateway, type StripePaymentIntent } from "@/server/integrations/stripe";
+import { idempotencyKey, stripeRefused, type StripeCheckoutSession, type StripeGateway, type StripePaymentIntent } from "@/server/integrations/stripe";
 import { ensureStripeCustomer } from "./customerService";
 import { logOutbound } from "./eventService";
 
@@ -162,6 +162,8 @@ export async function cancelPendingPayment(paymentId: string, deps: { stripe: St
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     await logOutbound({ provider: "stripe", type, externalId: key, payload: { paymentIntent: payment.stripePaymentIntentId }, error: message, paymentId: payment.id });
+    // A bank debit already sent to the bank can't be cancelled any more; its webhook settles it.
+    if (stripeRefused(error)) throw new StripeRefusedError(`Stripe refused to cancel ${payment.displayId}: ${message.replace(/^\[req_\w+\] /, "")} It stays pending until the bank answers.`); // the log keeps the request ID
     throw new StripeUnavailableError("Stripe did not cancel it, so the payment is still pending. Try again.");
   }
   // Keyed by the idempotency key: the PaymentIntent's ID already keys the row of the call that created it.

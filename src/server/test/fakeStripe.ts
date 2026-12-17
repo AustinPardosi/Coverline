@@ -9,6 +9,7 @@ export function fakeStripe({ down = false } = {}) {
   const refunds = new Map<string, StripeRefund>();
   const sessionAmounts = new Map<string, number>();
   let refundAnswer: "succeeded" | "pending" | "down" | "refused" = "succeeded";
+  let cancelRefused = false;
   const found = <T>(map: Map<string, T>, id: string) => {
     const object = map.get(id);
     if (!object) throw new Error(`No such object: ${id}`);
@@ -63,6 +64,8 @@ export function fakeStripe({ down = false } = {}) {
       },
       async cancel(id: string, params: Stripe.PaymentIntentCancelParams | undefined, options: Stripe.RequestOptions) {
         calls.push({ method: "paymentIntents.cancel", params: { id, ...params }, options });
+        if (cancelRefused)
+          throw Object.assign(new Error("[req_test_1] You cannot cancel this PaymentIntent because the debit is being processed."), { type: "StripeInvalidRequestError", statusCode: 400 });
         const intent: StripePaymentIntent = { ...found(intents, id), status: "canceled" };
         intents.set(id, intent);
         return intent;
@@ -91,6 +94,10 @@ export function fakeStripe({ down = false } = {}) {
       },
     },
 
+    /** Stripe answers every PaymentIntent cancel with a 400: a bank debit already sent to the bank can't be cancelled (seen on the real sandbox, message and its request-ID prefix included). */
+    refuseCancels() {
+      cancelRefused = true;
+    },
     /** How Stripe answers the next refund creates: `pending` is what a bank refund answers, `down` never answers, `refused` is a 400. */
     answerRefunds(status: typeof refundAnswer) {
       refundAnswer = status;
