@@ -4,6 +4,8 @@ const VARIANT: Record<string, "default" | "secondary" | "destructive" | "outline
   active: "default",
   live: "default",
   succeeded: "default",
+  processed: "default",
+  already_applied: "secondary",
   captured: "default",
   pending: "secondary",
   open: "secondary",
