@@ -1,0 +1,180 @@
+import { hash } from "bcryptjs";
+import { asc, eq, inArray, sql } from "drizzle-orm";
+import { buildStatement, planIssue } from "@/domain/engine";
+import { EmailTakenError, PolicyChangedError } from "@/domain/errors";
+import { RATING_V1 } from "@/domain/rating";
+import type { Calc, Cents, IsoDate, Plan } from "@/domain/types";
+import { DEMO_PASSWORD } from "@/lib/demo";
+import { db } from "@/server/db/client";
+import { coverages, customers, ledgerEntries, policies, policyTransactions, users } from "@/server/db/schema";
+import { getStripe, type StripeCustomers } from "@/server/integrations/stripe";
+import { ensureStripeCustomer } from "./customerService";
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+export type IssuePolicyInput = {
+  customer: {
+    legalName: string;
+    email: string;
+    addressLine1?: string | null;
+    city?: string | null;
+    state?: string | null;
+    postalCode?: string | null;
+    industry?: string | null;
+  };
+  termStartDate: IsoDate;
+  includeCyber: boolean;
+  expectedNetCents: Cents; // the premium the broker saw in the preview
+};
+
+const sum = (rows: { amountCents: Cents }[]) => rows.reduce((total, r) => total + r.amountCents, 0);
+
+function isUniqueViolation(error: unknown, constraint: string): boolean {
+  const e = error as { code?: string; constraint?: string; cause?: unknown };
+  return (e?.code === "23505" && e.constraint === constraint) || (e?.cause !== undefined && isUniqueViolation(e.cause, constraint));
+}
+
+/** Write a plan's coverage rows and ledger lines for one transaction. Lines post one by one, in plan order. */
+async function postPlan(tx: Tx, policyId: string, transactionId: string, plan: Plan) {
+  const ids = new Map<string, string>();
+  for (const { ref, ...coverage } of plan.newCoverages) {
+    const [row] = await tx.insert(coverages).values({ ...coverage, policyId, createdByTransactionId: transactionId }).returning({ id: coverages.id });
+    ids.set(ref, row.id);
+  }
+  if (plan.supersedeCoverageIds.length > 0) {
+    await tx.update(coverages).set({ supersededByTransactionId: transactionId }).where(inArray(coverages.id, plan.supersedeCoverageIds));
+  }
+  for (const { coverageRef, ...entry } of plan.entries) {
+    await tx.insert(ledgerEntries).values({ ...entry, policyId, transactionId, coverageId: ids.get(coverageRef) ?? coverageRef });
+  }
+}
+
+/**
+ * T1: the customer, its policyholder login, the policy, its coverages and charges, in one DB transaction.
+ * The Stripe Customer is created after commit.
+ */
+export async function issuePolicy(input: IssuePolicyInput, actorUserId: string, deps: { stripe?: StripeCustomers } = {}) {
+  const email = input.customer.email.trim().toLowerCase();
+  const passwordHash = await hash(DEMO_PASSWORD, 10);
+
+  const { policyId, customerId } = await db
+    .transaction(async (tx) => {
+      // Validate before taking display-ID numbers: sequences never roll back.
+      const plan = planIssue({ termStart: input.termStartDate, includeCyber: input.includeCyber });
+      if (plan.netCents !== input.expectedNetCents) throw new PolicyChangedError();
+      const [taken] = await tx.select({ id: users.id }).from(users).where(eq(users.email, email));
+      if (taken) throw new EmailTakenError();
+
+      const [customer] = await tx.insert(customers).values({ ...input.customer, email }).returning({ id: customers.id });
+      await tx.insert(users).values({ email, passwordHash, role: "policyholder", customerId: customer.id, name: input.customer.legalName });
+      const [policy] = await tx
+        .insert(policies)
+        .values({
+          policyNumber: sql`'CVL-' || ${input.termStartDate.slice(0, 4)} || '-' || lpad(nextval('policy_number_seq')::text, 6, '0')`,
+          customerId: customer.id,
+          termStartDate: input.termStartDate,
+          termEndDate: plan.termEnd,
+          termDays: plan.termDays,
+        })
+        .returning({ id: policies.id, policyNumber: policies.policyNumber });
+      const [t1] = await tx
+        .insert(policyTransactions)
+        .values({
+          displayId: `${policy.policyNumber}-T1`,
+          policyId: policy.id,
+          seq: 1,
+          type: "new_business",
+          effectiveDate: input.termStartDate,
+          actorUserId,
+          input: { ...input, customer: { ...input.customer, email } },
+        })
+        .returning({ id: policyTransactions.id });
+      await postPlan(tx, policy.id, t1.id, plan);
+      return { policyId: policy.id, customerId: customer.id };
+    })
+    .catch((error) => {
+      if (isUniqueViolation(error, "users_email_unique")) throw new EmailTakenError(); // lost a race for the email
+      throw error;
+    });
+
+  await ensureStripeCustomer(customerId, deps.stripe ?? getStripe());
+  return { policyId };
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const COVERAGE_ORDER = { GL: 0, CYBER: 1 } as const;
+const PREMIUM_TYPES = new Set(["premium_charge", "premium_reversal", "return_premium"]);
+
+/** Everything the broker's policy workspace shows, or null when there is no such policy. */
+export async function getPolicyWorkspace(policyId: string) {
+  if (!UUID.test(policyId)) return null;
+  const [row] = await db
+    .select({ policy: policies, customer: customers })
+    .from(policies)
+    .innerJoin(customers, eq(customers.id, policies.customerId))
+    .where(eq(policies.id, policyId));
+  if (!row) return null;
+
+  const [transactions, coverageRows, lines] = await Promise.all([
+    db
+      .select({ transaction: policyTransactions, actorName: users.name })
+      .from(policyTransactions)
+      .leftJoin(users, eq(users.id, policyTransactions.actorUserId))
+      .where(eq(policyTransactions.policyId, policyId))
+      .orderBy(asc(policyTransactions.seq)),
+    db.select().from(coverages).where(eq(coverages.policyId, policyId)),
+    db.select().from(ledgerEntries).where(eq(ledgerEntries.policyId, policyId)).orderBy(asc(ledgerEntries.seq)),
+  ]);
+  const txn = new Map(transactions.map(({ transaction }) => [transaction.id, transaction]));
+  const { policy, customer } = row;
+
+  return {
+    policy: {
+      id: policy.id,
+      policyNumber: policy.policyNumber,
+      status: policy.status,
+      termStart: policy.termStartDate,
+      termEnd: policy.termEndDate,
+      termDays: policy.termDays,
+      cancelEffectiveDate: policy.cancelEffectiveDate,
+    },
+    customer: {
+      id: customer.id,
+      displayId: customer.displayId,
+      legalName: customer.legalName,
+      email: customer.email,
+      stripeCustomerId: customer.stripeCustomerId,
+    },
+    balanceCents: sum(lines),
+    premiumCents: sum(lines.filter((l) => PREMIUM_TYPES.has(l.type))),
+    coverages: coverageRows
+      .map((c) => ({
+        ...c,
+        name: RATING_V1[c.code].name,
+        createdBy: txn.get(c.createdByTransactionId)!.displayId,
+        createdSeq: txn.get(c.createdByTransactionId)!.seq,
+        supersededBy: c.supersededByTransactionId ? txn.get(c.supersededByTransactionId)!.displayId : null,
+      }))
+      .sort((a, b) => COVERAGE_ORDER[a.code] - COVERAGE_ORDER[b.code] || a.createdSeq - b.createdSeq),
+    timeline: transactions.map(({ transaction: t, actorName }) => ({
+      id: t.id,
+      displayId: t.displayId,
+      seq: t.seq,
+      type: t.type,
+      effectiveDate: t.effectiveDate,
+      recordedAt: t.recordedAt,
+      reason: t.reason,
+      actorName,
+      netCents: sum(lines.filter((l) => l.transactionId === t.id)),
+    })),
+    statement: buildStatement(
+      lines.map((l) => ({
+        ...l,
+        calc: l.calc as Calc | null,
+        transactionDisplayId: l.transactionId ? txn.get(l.transactionId)!.displayId : null,
+      })),
+    ),
+  };
+}
+
+export type PolicyWorkspace = NonNullable<Awaited<ReturnType<typeof getPolicyWorkspace>>>;

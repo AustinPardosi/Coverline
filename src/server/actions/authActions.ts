@@ -1,12 +1,9 @@
 "use server";
 
-import { compare } from "bcryptjs";
-import { eq } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { getSession, homeFor } from "@/server/auth/session";
-import { db } from "@/server/db/client";
-import { users } from "@/server/db/schema";
+import { authenticate } from "@/server/services/userService";
 import type { ActionResult } from "./result";
 
 const SignInInput = z.object({
@@ -21,8 +18,8 @@ export async function signIn(_prev: ActionResult<never> | null, formData: FormDa
     return { ok: false, error: { code: "invalid_input", message: "Enter your email and password." } };
   }
 
-  const [user] = await db.select().from(users).where(eq(users.email, input.data.email));
-  if (!user || !(await compare(input.data.password, user.passwordHash))) {
+  const user = await authenticate(input.data.email, input.data.password);
+  if (!user) {
     return { ok: false, error: { code: "invalid_credentials", message: "That email and password don't match." } };
   }
 
