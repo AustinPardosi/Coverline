@@ -1,10 +1,12 @@
 import { notFound } from "next/navigation";
 import { AmountDue } from "@/components/AmountDue";
+import { ExplainBill } from "@/components/ExplainBill";
 import { Money } from "@/components/Money";
 import { StatusBadge } from "@/components/StatusBadge";
 import { TraceDrawer } from "@/components/TraceDrawer";
 import { DOCUMENT_KIND, formatDate, formatMoment } from "@/lib/format";
 import { requireRole } from "@/server/auth/guards";
+import { getAi } from "@/server/integrations/openrouter";
 import { coverageInWords } from "@/server/services/accountService";
 import { getPolicyWorkspace } from "@/server/services/policyService";
 import { traceStatement } from "@/server/services/traceService";
@@ -47,6 +49,7 @@ export default async function Page({ params }: PageProps<"/account/policies/[id]
 
       <section className="space-y-2">
         <h2 className="font-medium">Statement</h2>
+        {lines.length > 0 && getAi() !== null && <ExplainBill policyId={policy.id} />}
         {lines.length === 0 ? (
           <p className="text-sm text-muted-foreground">Nothing on your statement yet.</p>
         ) : (
