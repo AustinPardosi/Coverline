@@ -107,6 +107,9 @@ export function planCorrection(s: PolicyState, input: { coverageId: string; newE
   if (input.newEffectiveDate === coverage.effectiveDate) {
     throw new SameDateError(`Cyber Liability already starts on ${formatDay(coverage.effectiveDate)}.`);
   }
+  if (input.newEffectiveDate >= coverage.endDate) {
+    throw new InvalidDateError(`Cyber Liability ends on ${formatDay(coverage.endDate)}, so it must start before that.`); // a removed Cyber ends before the term does
+  }
 
   const reversal = reversalOf(chargeOf(s, coverage), coverage.id);
   const replacement = newCoverage(coverage.code, coverage.annualPremiumCents, input.newEffectiveDate, coverage.endDate);
@@ -135,6 +138,28 @@ export function planLimitChange(s: PolicyState, input: { limit: GlLimit; effecti
   const newCoverages = [...before, newCoverage("GL", option.annualCents, at, coverage.endDate, option.limitLabel)].map((c) => ({ ...c, ref: `new:GL:${c.effectiveDate}` })); // two GL rows: refs must differ
   const entries = [reversalOf(chargeOf(s, coverage), coverage.id), ...newCoverages.map((c) => charge(c, s.policy.termDays, true))];
   return { entries, newCoverages, supersedeCoverageIds: [coverage.id], netCents: sum(entries) };
+}
+
+/**
+ * Take the Cyber add-on off from a date. Its one charge is reversed and re-billed for the days it was in force (no row
+ * and no charge when the date is on or before its start), so a later cancellation returns nothing more for it and
+ * earned premium stays exact. General Liability is the base coverage: removing it is a cancellation.
+ */
+export function planRemoveCoverage(s: PolicyState, input: { code: CoverageCode; effectiveDate: IsoDate }): Plan {
+  requireActive(s);
+  if (input.code === "GL") throw new InvalidCoverageError("General Liability is the policy's base coverage: cancel the policy instead.");
+  const { name } = RATING_V1[input.code];
+  const coverage = s.coverages.find((c) => c.code === input.code);
+  if (!coverage) throw new InvalidCoverageError(`${name} is not on this policy.`);
+  requireInTerm(s, input.effectiveDate);
+  if (input.effectiveDate >= coverage.endDate) throw new InvalidDateError(`${name} already ends on ${formatDay(coverage.endDate)}.`);
+
+  const kept: NewCoverage[] =
+    coverage.effectiveDate < input.effectiveDate
+      ? [{ ...newCoverage(coverage.code, coverage.annualPremiumCents, coverage.effectiveDate, input.effectiveDate, coverage.limitLabel), ratingVersion: coverage.ratingVersion }]
+      : [];
+  const entries = [reversalOf(chargeOf(s, coverage), coverage.id), ...kept.map((c) => charge(c, s.policy.termDays))];
+  return { entries, newCoverages: kept, supersedeCoverageIds: [coverage.id], netCents: sum(entries) };
 }
 
 /**

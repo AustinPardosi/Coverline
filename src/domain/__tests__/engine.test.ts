@@ -1,7 +1,7 @@
 // Golden numbers: CLAUDE.md "Golden numbers" and SPEC "Testing". Policy CVL-2027-000001,
 // term 2027-01-01 to 2028-01-01 (365 days). Amounts in cents.
 import { describe, expect, it } from "vitest";
-import { buildStatement, payableNowCents, planAddCoverage, planCancellation, planCorrection, planIssue, planLimitChange, planRefundAllocation, refundableCreditCents } from "../engine";
+import { buildStatement, payableNowCents, planAddCoverage, planCancellation, planCorrection, planIssue, planLimitChange, planRefundAllocation, planRemoveCoverage, refundableCreditCents } from "../engine";
 import { earnedPremium } from "../earned";
 import { InvalidCoverageError, InvalidDateError, PendingPaymentError, PolicyNotActiveError, SameDateError } from "../errors";
 import { proRata } from "../money";
@@ -324,6 +324,78 @@ describe("planLimitChange: General Liability's limits from a date ($2M/$4M = 547
     expect(() => planLimitChange(book.state, { limit: "5M/10M" as never, effectiveDate: "2027-07-01" })).toThrow(InvalidCoverageError);
     book.state.policy.status = "cancelled";
     expect(() => planLimitChange(book.state, { limit: "2M/4M", effectiveDate: "2027-07-01" })).toThrow(PolicyNotActiveError);
+  });
+});
+
+describe("planRemoveCoverage: the Cyber add-on taken off from a date", () => {
+  const cyber = (book: Book) => book.state.coverages.filter((c) => c.code === "CYBER").map((c) => [c.effectiveDate, c.endDate]);
+
+  it("from Jul 1: reverses 153000 and re-bills Mar 1 to Jul 1 (122 days, 61000), net -92000, as a cancellation would return", () => {
+    const book = scenario();
+    const old = book.coverage("CYBER");
+    const plan = planRemoveCoverage(book.state, { code: "CYBER", effectiveDate: "2027-07-01" });
+
+    expect(plan.entries.map((e) => [e.type, e.amountCents])).toEqual([
+      ["premium_reversal", -153000],
+      ["premium_charge", 61000],
+    ]);
+    expect(plan.netCents).toBe(-92000);
+    expect(plan.supersedeCoverageIds).toEqual([old.id]);
+    expect(plan.entries[0]).toMatchObject({ coverageRef: old.id, reversesEntryId: "L-000003" });
+    expect(plan.entries[1].calc).toEqual({ annualPremiumCents: 182500, coveredDays: 122, termDays: 365, from: "2027-03-01", to: "2027-07-01" });
+    expect(plan.entries[1].description).toBe("Cyber Liability premium, Mar 1 2027 to Jul 1 2027 (122 days)");
+    book.post(plan);
+    expect(cyber(book)).toEqual([["2027-03-01", "2027-07-01"]]);
+  });
+
+  it("on or before its start takes the whole charge back and leaves no Cyber, so it can be added again", () => {
+    for (const date of ["2027-03-01", "2027-02-01"]) {
+      const book = scenario();
+      const plan = book.post(planRemoveCoverage(book.state, { code: "CYBER", effectiveDate: date }));
+      expect(plan.entries.map((e) => e.amountCents)).toEqual([-153000]);
+      expect(plan.newCoverages).toEqual([]);
+      expect(cyber(book)).toEqual([]);
+      expect(planAddCoverage(book.state, { code: "CYBER", effectiveDate: "2027-04-01" }).netCents).toBe(137500);
+    }
+  });
+
+  it("cancel Jul 1 after removing Cyber from Jul 1, credit not refunded: Cyber returns nothing, GL -184000, refund 276000 as without the removal", () => {
+    const book = scenario();
+    book.post(planRemoveCoverage(book.state, { code: "CYBER", effectiveDate: "2027-07-01" }));
+
+    const plan = planCancellation(book.state, { cancelDate: "2027-07-01" });
+    expect(plan.entries.map((e) => [e.description.split(" return")[0], e.amountCents])).toEqual([["General Liability", -184000]]);
+    expect(plan.refundCents).toBe(276000);
+  });
+
+  it("a removed Cyber can still have its start corrected: Mar 1 to Feb 22 re-bills 129 days to Jul 1, net +3500; not to its end or after", () => {
+    const book = scenario();
+    book.post(planRemoveCoverage(book.state, { code: "CYBER", effectiveDate: "2027-07-01" }));
+    const removed = book.coverage("CYBER");
+
+    const plan = planCorrection(book.state, { coverageId: removed.id, newEffectiveDate: "2027-02-22" });
+    expect(plan.entries.map((e) => e.amountCents)).toEqual([-61000, 64500]);
+    expect(plan.netCents).toBe(3500);
+    expect(() => planCorrection(book.state, { coverageId: removed.id, newEffectiveDate: "2027-07-01" })).toThrow(
+      new InvalidDateError("Cyber Liability ends on Jul 1 2027, so it must start before that."),
+    );
+  });
+
+  it("refuses General Liability, a policy without Cyber, a date outside the term, a date on or after Cyber's end, and a cancelled policy", () => {
+    const book = scenario();
+    expect(() => planRemoveCoverage(book.state, { code: "GL", effectiveDate: "2027-07-01" })).toThrow(
+      new InvalidCoverageError("General Liability is the policy's base coverage: cancel the policy instead."),
+    );
+    expect(() => planRemoveCoverage(new Book().state, { code: "CYBER", effectiveDate: "2027-07-01" })).toThrow(
+      new InvalidCoverageError("Cyber Liability is not on this policy."),
+    );
+    expect(() => planRemoveCoverage(book.state, { code: "CYBER", effectiveDate: "2028-01-01" })).toThrow(InvalidDateError);
+    book.post(planRemoveCoverage(book.state, { code: "CYBER", effectiveDate: "2027-07-01" }));
+    expect(() => planRemoveCoverage(book.state, { code: "CYBER", effectiveDate: "2027-08-01" })).toThrow(
+      new InvalidDateError("Cyber Liability already ends on Jul 1 2027."),
+    );
+    book.state.policy.status = "cancelled";
+    expect(() => planRemoveCoverage(book.state, { code: "CYBER", effectiveDate: "2027-05-01" })).toThrow(PolicyNotActiveError);
   });
 });
 
