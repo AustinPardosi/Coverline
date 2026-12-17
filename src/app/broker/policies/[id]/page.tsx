@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { ActionButton } from "@/components/ActionButton";
 import { CancelPendingPaymentButton } from "@/components/CancelPendingPaymentButton";
 import { Money } from "@/components/Money";
 import { MoneyDialog } from "@/components/MoneyDialog";
@@ -13,6 +14,7 @@ import { RATING_V1 } from "@/domain/rating";
 import { DEMO_PASSWORD } from "@/lib/demo";
 import { formatDate, formatMoment, formatMoney } from "@/lib/format";
 import { addCoverage, correctEffectiveDate, previewAddCoverage, previewCorrection } from "@/server/actions/policyActions";
+import { refundCredit, retryRefund } from "@/server/actions/refundActions";
 import { requireRole } from "@/server/auth/guards";
 import { getPolicyWorkspace } from "@/server/services/policyService";
 
@@ -67,62 +69,67 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
         </dl>
       </header>
 
-      {!cancelled && (
-        <div className="flex flex-wrap gap-2">
-          {!liveCyber && (
-            <MoneyDialog
-              trigger="Add coverage"
-              title="Add coverage"
-              confirmLabel="Confirm and post"
-              preview={previewAddCoverage.bind(null, policy.id)}
-              confirm={addCoverage.bind(null, policy.id)}
-            >
-              <label className="block space-y-1 text-sm">
-                <span>Coverage</span>
-                <select name="code" className="h-9 w-full rounded-md border bg-background px-2">
-                  <option value="CYBER">
-                    {RATING_V1.CYBER.name}, {RATING_V1.CYBER.limitLabel}, {formatMoney(RATING_V1.CYBER.annualCents)} a year
-                  </option>
-                </select>
-              </label>
-              <label className="block space-y-1 text-sm">
-                <span>Effective date</span>
-                <Input type="date" name="effectiveDate" min={policy.termStart} max={policy.termEnd} required />
-                <span className="block text-xs text-muted-foreground">
-                  Inside the term, {formatDate(policy.termStart)} to {formatDate(policy.termEnd)}. It runs to the term end.
-                </span>
-              </label>
-              <label className="block space-y-1 text-sm">
-                <span>Reason</span>
-                <Input name="reason" placeholder="Customer asked for Cyber" />
-              </label>
-            </MoneyDialog>
-          )}
-          {liveCyber && (
-            <MoneyDialog
-              trigger="Correct effective date"
-              title="Correct Cyber's effective date"
-              confirmLabel="Confirm and post"
-              preview={previewCorrection.bind(null, policy.id)}
-              confirm={correctEffectiveDate.bind(null, policy.id)}
-            >
-              <input type="hidden" name="coverageId" value={liveCyber.id} />
-              <p className="text-sm">
-                {liveCyber.name} now starts on <strong>{formatDate(liveCyber.effectiveDate)}</strong>. Its charge is reversed and re-rated from
-                the new date to the term end. General Liability always starts on the term start.
-              </p>
-              <label className="block space-y-1 text-sm">
-                <span>New effective date</span>
-                <Input type="date" name="newEffectiveDate" min={policy.termStart} max={policy.termEnd} required />
-              </label>
-              <label className="block space-y-1 text-sm">
-                <span>Reason</span>
-                <Input name="reason" placeholder="Customer gave the wrong start date" />
-              </label>
-            </MoneyDialog>
-          )}
-        </div>
-      )}
+      <div className="flex flex-wrap gap-2">
+        {!cancelled && !liveCyber && (
+          <MoneyDialog
+            trigger="Add coverage"
+            title="Add coverage"
+            confirmLabel="Confirm and post"
+            preview={previewAddCoverage.bind(null, policy.id)}
+            confirm={addCoverage.bind(null, policy.id)}
+          >
+            <label className="block space-y-1 text-sm">
+              <span>Coverage</span>
+              <select name="code" className="h-9 w-full rounded-md border bg-background px-2">
+                <option value="CYBER">
+                  {RATING_V1.CYBER.name}, {RATING_V1.CYBER.limitLabel}, {formatMoney(RATING_V1.CYBER.annualCents)} a year
+                </option>
+              </select>
+            </label>
+            <label className="block space-y-1 text-sm">
+              <span>Effective date</span>
+              <Input type="date" name="effectiveDate" min={policy.termStart} max={policy.termEnd} required />
+              <span className="block text-xs text-muted-foreground">
+                Inside the term, {formatDate(policy.termStart)} to {formatDate(policy.termEnd)}. It runs to the term end.
+              </span>
+            </label>
+            <label className="block space-y-1 text-sm">
+              <span>Reason</span>
+              <Input name="reason" placeholder="Customer asked for Cyber" />
+            </label>
+          </MoneyDialog>
+        )}
+        {!cancelled && liveCyber && (
+          <MoneyDialog
+            trigger="Correct effective date"
+            title="Correct Cyber's effective date"
+            confirmLabel="Confirm and post"
+            preview={previewCorrection.bind(null, policy.id)}
+            confirm={correctEffectiveDate.bind(null, policy.id)}
+          >
+            <input type="hidden" name="coverageId" value={liveCyber.id} />
+            <p className="text-sm">
+              {liveCyber.name} now starts on <strong>{formatDate(liveCyber.effectiveDate)}</strong>. Its charge is reversed and re-rated from
+              the new date to the term end. General Liability always starts on the term start.
+            </p>
+            <label className="block space-y-1 text-sm">
+              <span>New effective date</span>
+              <Input type="date" name="newEffectiveDate" min={policy.termStart} max={policy.termEnd} required />
+            </label>
+            <label className="block space-y-1 text-sm">
+              <span>Reason</span>
+              <Input name="reason" placeholder="Customer gave the wrong start date" />
+            </label>
+          </MoneyDialog>
+        )}
+        {ws.refundableCreditCents > 0 && (
+          <ActionButton
+            action={refundCredit.bind(null, policy.id, ws.refundableCreditCents)}
+            label={`Refund credit ${formatMoney(ws.refundableCreditCents)}`}
+            pendingLabel="Refunding…"
+          />
+        )}
+      </div>
 
       <Card>
         <CardHeader>
@@ -169,7 +176,7 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
       <Card>
         <CardHeader>
           <CardTitle>
-            Payments <span className="text-sm font-normal text-muted-foreground">· payable now <Money cents={ws.payableNowCents} /></span>
+            Payments{ws.refunds.length > 0 && " and refunds"} <span className="text-sm font-normal text-muted-foreground">· payable now <Money cents={ws.payableNowCents} /></span>
           </CardTitle>
         </CardHeader>
         <CardContent>
@@ -202,6 +209,44 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
                     <TableCell className="text-sm text-muted-foreground">{formatMoment(p.createdAt)}</TableCell>
                     <TableCell className="max-w-xs text-sm whitespace-normal text-muted-foreground">{p.failureMessage ?? ""}</TableCell>
                     <TableCell>{p.status === "pending" && p.method === "us_bank_account" && <CancelPendingPaymentButton paymentId={p.id} />}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+          {ws.refunds.length > 0 && (
+            <Table className="mt-4">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Refund</TableHead>
+                  <TableHead>From</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead className="text-right">Amount</TableHead>
+                  <TableHead>Requested</TableHead>
+                  <TableHead>Stripe said</TableHead>
+                  <TableHead />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {ws.refunds.map((r) => (
+                  <TableRow key={r.id}>
+                    <TableCell className="font-mono">{r.displayId}</TableCell>
+                    <TableCell className="font-mono">{r.paymentDisplayId}</TableCell>
+                    <TableCell>
+                      <StatusBadge status={r.status} />
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <Money cents={r.amountCents} />
+                    </TableCell>
+                    <TableCell className="text-sm text-muted-foreground">{formatMoment(r.createdAt)}</TableCell>
+                    <TableCell className="max-w-xs text-sm whitespace-normal text-muted-foreground">
+                      {r.canRetry && r.failureReason
+                        ? `No answer: ${r.failureReason}`
+                        : r.status === "failed"
+                          ? `${(r.failureReason ?? "unknown").replace(/_/g, " ")}. The credit is back; refund it again.`
+                          : ""}
+                    </TableCell>
+                    <TableCell>{r.canRetry && <ActionButton action={retryRefund.bind(null, r.id)} label="Retry refund" pendingLabel="Retrying…" size="sm" />}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
