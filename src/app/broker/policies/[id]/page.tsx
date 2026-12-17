@@ -18,6 +18,7 @@ import { addCoverage, cancelPolicy, correctEffectiveDate, previewAddCoverage, pr
 import { refundCredit, retryRefund } from "@/server/actions/refundActions";
 import { requireRole } from "@/server/auth/guards";
 import { getPolicyWorkspace } from "@/server/services/policyService";
+import { traceStatement } from "@/server/services/traceService";
 
 const DOCUMENT_KIND = { declarations: "Declarations", endorsement: "Endorsement", cancellation_notice: "Cancellation notice" } as const;
 
@@ -294,7 +295,7 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
           <PolicyTimeline timeline={ws.timeline} />
         </TabsContent>
         <TabsContent value="statement">
-          <StatementTable rows={ws.statement} />
+          <StatementTable rows={ws.statement} traces={traceStatement(ws, "broker")} />
         </TabsContent>
         <TabsContent value="documents" className="space-y-3">
           <div className="flex items-center justify-between gap-4">

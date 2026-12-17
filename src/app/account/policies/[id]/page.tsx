@@ -3,9 +3,11 @@ import { Money } from "@/components/Money";
 import { PayByBankForm } from "@/components/PayByBankForm";
 import { PayByCardButton } from "@/components/PayByCardButton";
 import { StatusBadge } from "@/components/StatusBadge";
+import { TraceDrawer } from "@/components/TraceDrawer";
 import { formatDate, formatMoment, formatMoney } from "@/lib/format";
 import { requireRole } from "@/server/auth/guards";
 import { getPolicyWorkspace } from "@/server/services/policyService";
+import { traceStatement } from "@/server/services/traceService";
 
 export default async function Page({ params }: PageProps<"/account/policies/[id]">) {
   const session = await requireRole("policyholder");
@@ -14,6 +16,7 @@ export default async function Page({ params }: PageProps<"/account/policies/[id]
   if (!ws || ws.customer.id !== session.customerId) notFound();
   const { policy, balanceCents, payableNowCents, payments } = ws;
   const pending = payments.filter((p) => p.status === "pending");
+  const lines = traceStatement(ws, "policyholder");
   const how = (p: (typeof payments)[number]) => (p.method === "us_bank_account" ? "by bank" : "by card");
 
   return (
@@ -51,6 +54,26 @@ export default async function Page({ params }: PageProps<"/account/policies/[id]
           ))}
         </section>
       )}
+
+      <section className="space-y-2">
+        <h2 className="font-medium">Statement</h2>
+        {lines.length === 0 ? (
+          <p className="text-sm text-muted-foreground">Nothing on your statement yet.</p>
+        ) : (
+          <ul className="divide-y rounded-lg border text-sm">
+            {lines.map((t, i) => (
+              <li key={t.lineId} className="flex flex-wrap items-center gap-x-3 gap-y-1 p-3">
+                <span className="w-28 text-muted-foreground">{formatDate(ws.statement[i].effectiveDate)}</span>
+                <span>{t.title}</span>
+                <Money cents={t.amountCents} signed className="ml-auto" />
+                <TraceDrawer trace={t} className="text-muted-foreground underline underline-offset-4">
+                  Why this amount?
+                </TraceDrawer>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       <section className="space-y-2">
         <h2 className="font-medium">Payments</h2>
