@@ -44,14 +44,21 @@ export async function createRefunds(tx: Tx, state: PolicyState, amountCents: Cen
     .returning();
 }
 
-/** After commit: one Stripe refund per row. One Stripe never answered stays pending for "Retry refund"; one Stripe refused is failed. */
+/** After commit: one Stripe refund per row. One Stripe never answered stays pending for "Retry refund"; one Stripe refused is failed. Never throws. */
 export async function sendRefunds(rows: Refund[], deps: { stripe: StripeGateway }) {
   const sent = [];
   for (const refund of rows) {
     try {
       sent.push(await sendRefund(refund, deps));
     } catch (error) {
-      if (!(error instanceof StripeUnavailableError)) throw error;
+      if (!(error instanceof StripeUnavailableError)) {
+        // Stripe answered but applying it failed (e.g. its amount is not ours). The change that started this
+        // refund is saved, so carry on with the rest: the row stays pending with why, for "Retry refund"
+        // (same key, same Stripe refund) or for its webhook.
+        console.error(`${refund.displayId} after commit:`, error);
+        const reason = error instanceof Error ? error.message : String(error);
+        await db.update(refunds).set({ failureReason: reason, updatedAt: sql`now()` }).where(and(eq(refunds.id, refund.id), isNull(refunds.stripeRefundId)));
+      }
       sent.push({ displayId: refund.displayId, amountCents: refund.amountCents, status: refund.status }); // waits for "Retry refund"
     }
   }

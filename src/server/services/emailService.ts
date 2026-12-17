@@ -19,7 +19,19 @@ export type EmailDeps = { mailer?: Mailer | null; email?: false };
 
 /** After commit: send the email the transaction queued, if it queued one. The mailer defaults to the configured sandbox. */
 export async function sendQueuedEmail(emailId: string | null, deps: EmailDeps) {
-  if (emailId) await sendEmail(emailId, { mailer: deps.mailer === undefined ? getMailer() : deps.mailer });
+  if (!emailId) return;
+  try {
+    await sendEmail(emailId, { mailer: deps.mailer === undefined ? getMailer() : deps.mailer });
+  } catch (error) {
+    // After commit the transaction is saved whatever happens here. An unexpected error must not reach the
+    // broker as "nothing was saved": the email is marked failed, so Resend can send it.
+    console.error(`Email ${emailId} after commit:`, error);
+    await db
+      .update(emailMessages)
+      .set({ status: "failed", error: error instanceof Error ? error.message : String(error), updatedAt: sql`now()` })
+      .where(and(eq(emailMessages.id, emailId), eq(emailMessages.status, "queued")))
+      .catch((markError) => console.error(`Email ${emailId} could not be marked failed:`, markError));
+  }
 }
 
 /**

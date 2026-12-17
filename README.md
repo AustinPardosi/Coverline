@@ -465,7 +465,7 @@ Rules that matter are enforced as low in the stack as possible, so a bug in one 
 ```text
 src/domain/__tests__        72 tests   engine + money + earned premium: every golden number, exact to the cent
 src/lib/__tests__           15 tests   formatting (cents, signs, UTC dates, Stripe dashboard links)
-src/server/**/__tests__    130 tests   services on a real Postgres 18 (Docker); Stripe, Mailtrap and OpenRouter faked at the boundary
+src/server/**/__tests__    133 tests   services on a real Postgres 18 (Docker); Stripe, Mailtrap and OpenRouter faked at the boundary
 ```
 
 CI (GitHub Actions, `.github/workflows/ci.yml`) runs typecheck, lint and every test, services included on a Postgres 18 container, on each push to `main` and each pull request.
@@ -588,7 +588,7 @@ flowchart LR
 ```
 
 - Every reply is validated with Zod. A timeout, an error or a reply that breaks the schema falls back to the normal flow.
-- Every call is logged in `ai_suggestions` with its input, output, model, latency and status: `suggested`, `rejected`, `failed`, then `accepted` or `edited` once the broker confirms.
+- Every call is logged in `ai_suggestions` with its input, output, model, latency and status: `suggested`, `rejected`, `failed`, then `accepted` or `edited` once the broker confirms. It is also an outbound row in the integration log, like every Stripe and Mailtrap call: `error`, with the cause, when no usable reply came back.
 - A transaction that started from a suggestion is labelled "AI suggested, broker confirmed" on the timeline.
 - With no `OPENROUTER_API_KEY`, the AI buttons are hidden and every flow works the same.
 

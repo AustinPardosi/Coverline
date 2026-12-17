@@ -11,6 +11,8 @@ import { handleStripeEvent, listIntegrationEvents } from "@/server/services/even
 import { applyPaymentIntent, startBankPayment, startCardPayment } from "@/server/services/paymentService";
 import { addCoverage, cancelPolicy, correctEffectiveDate, getPolicyWorkspace, issuePolicy, listPolicies, previewAddCoverage, previewCancellation, previewCorrection } from "@/server/services/policyService";
 import { authenticate } from "@/server/services/userService";
+import { resendEmail } from "@/server/services/emailService";
+import { fakeMailer } from "@/server/test/fakeMailer";
 import { fakeStripe, stripeEvent } from "@/server/test/fakeStripe";
 
 const newco = (overrides: { email?: string; includeCyber?: boolean; termStartDate?: string; expectedNetCents?: number } = {}) => ({
@@ -296,6 +298,22 @@ describe("correct the effective date (T3): the debrief scenario", () => {
     expect(ws.balanceCents).toBe(7000);
   });
 
+  it("an email that breaks after commit leaves the correction saved and the email failed, ready for Resend", async () => {
+    const mailer = fakeMailer();
+    const breaking = {
+      ...mailer,
+      get sandboxId(): string {
+        throw new Error("Mailer misconfigured"); // fails outside the send itself
+      },
+    };
+    const input = { coverageId: (await liveCyber()).id, newEffectiveDate: "2027-02-22", reason: "Broker keyed the wrong date", expectedNetCents: 3500 };
+
+    expect(await correctEffectiveDate(policyId, input, brokerId, { mailer: breaking })).toEqual({ transactionDisplayId: "CVL-2027-000001-T3" });
+    const email = (await workspace()).documents.at(-1)!.email!;
+    expect(email).toMatchObject({ status: "failed", error: "Mailer misconfigured" });
+    expect(await resendEmail(email.id, { mailer })).toMatchObject({ status: "sent" });
+  });
+
   it("a stale dialog (a second broker confirming the same correction) is asked to preview again, and nothing posts", async () => {
     const stale = (await liveCyber()).id; // both brokers opened the dialog on the Mar 1 coverage
     await correct("2027-02-22", 3500); // the first one confirms
@@ -383,6 +401,30 @@ describe("cancel the policy (T4): the debrief scenario, fully paid", () => {
     expect(ws).toMatchObject({ balanceCents: 0, premiumCents: 242000 }); // earned: GL 181000 + Cyber 61000
 
     await expect(cancelPolicy(policyId, cancel, brokerId, { stripe })).rejects.toThrow(PolicyNotActiveError);
+  });
+
+  it("an error after commit (Stripe's refund answer does not match) keeps the cancellation: the refund waits for Retry refund, the notice still goes out", async () => {
+    const mismatched = {
+      ...stripe,
+      refunds: {
+        ...stripe.refunds,
+        async create(...args: Parameters<typeof stripe.refunds.create>) {
+          return { ...(await stripe.refunds.create(...args)), amount: 1 };
+        },
+      },
+    };
+    const mailer = fakeMailer();
+    const cancel = { cancelDate: "2027-07-01", reason: "Customer closed the business", expectedNetCents: -276000, expectedRefundCents: 276000 };
+
+    expect(await cancelPolicy(policyId, cancel, brokerId, { stripe: mismatched, mailer })).toEqual({
+      transactionDisplayId: "CVL-2027-000001-T3",
+      refunds: [{ displayId: "RFD-000001", amountCents: 276000, status: "pending" }],
+    });
+    const ws = await workspace();
+    expect(ws.policy.status).toBe("cancelled");
+    expect(ws.refunds).toMatchObject([{ displayId: "RFD-000001", status: "pending", canRetry: true }]);
+    expect(ws.balanceCents).toBe(-276000); // the credit is still owed until its refund lands
+    expect(mailer.sent.map((m) => m.subject)).toEqual(["Your policy was cancelled [CVL-2027-000001-T3]"]);
   });
 
   it("cancelling on Feb 1, before Cyber starts, returns all of Cyber's charge: GL -$3,340.00, Cyber -$1,530.00, refund $4,870.00; Cyber ends where it starts", async () => {
