@@ -176,6 +176,16 @@ describe("endorsements and the cancellation notice (T2 to T4)", () => {
     expect(text).toContain("+$1,530.00");
   });
 
+  it("each timeline row links the document its transaction produced", async () => {
+    const { policyId } = await glThenCyber(fakeMailer());
+
+    const ws = (await getPolicyWorkspace(policyId))!;
+    expect(ws.timeline.map((t) => [t.displayId, t.document])).toEqual([
+      ["CVL-2027-000001-T1", { id: ws.documents[0].id, displayId: "DOC-000001", kind: "declarations" }],
+      ["CVL-2027-000001-T2", { id: ws.documents[1].id, displayId: "DOC-000002", kind: "endorsement" }],
+    ]);
+  });
+
   it("correcting the date (T3) emails an endorsement that shows the old and the new effective date", async () => {
     const mailer = fakeMailer();
     const { policyId } = await glThenCyber(mailer);

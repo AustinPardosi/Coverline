@@ -140,8 +140,10 @@ Rule of thumb: every day earlier adds $5.00, and every day later takes $5.00 off
 - **Cancel** pro-rata. The return premium and the refund are computed and sent
 - **Payments and refunds** with their Stripe IDs, each linked to the Stripe test dashboard
 - **Refund credit**, **Retry refund**, and **Cancel pending payment** for a stuck bank debit
+- **Copy payment link**: the policyholder's policy page. Signed out, they sign in and land on it
 - **Preview, then confirm** on every money action
 - **Trace drawer** on every statement line
+- **Timeline** of every transaction: effective and recorded dates, who, the net, and the PDF it produced
 - **Integration log** of every Stripe and Mailtrap call, with **Replay**
 - **Stripe reconciliation:** every payment and refund checked against Stripe (status, amount, the ledger lines it should have posted); a missed webhook is repaired with one click, the webhook's own way
 - **Earned premium report:** policy premium, earned and unearned for the whole book as of any date, each figure with its formula
@@ -462,8 +464,8 @@ Rules that matter are enforced as low in the stack as possible, so a bug in one 
 
 ```text
 src/domain/__tests__        72 tests   engine + money + earned premium: every golden number, exact to the cent
-src/lib/__tests__           13 tests   formatting (cents, signs, UTC dates, Stripe dashboard links)
-src/server/**/__tests__    129 tests   services on a real Postgres 18 (Docker); Stripe, Mailtrap and OpenRouter faked at the boundary
+src/lib/__tests__           15 tests   formatting (cents, signs, UTC dates, Stripe dashboard links)
+src/server/**/__tests__    130 tests   services on a real Postgres 18 (Docker); Stripe, Mailtrap and OpenRouter faked at the boundary
 ```
 
 CI (GitHub Actions, `.github/workflows/ci.yml`) runs typecheck, lint and every test, services included on a Postgres 18 container, on each push to `main` and each pull request.

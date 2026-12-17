@@ -2,6 +2,11 @@
 
 Newest at the top. Times are local (WIB, UTC+7). Entries marked "planning" were made on 2026-12-17 while writing the spec, before the 48-hour trial window started; their exact times were not recorded.
 
+## 2026-12-18 04:02 · Copy payment link returns the policyholder to the policy after sign-in; the timeline links each transaction's PDF
+- **Copy payment link** copies `<this site>/account/policies/<id>`, the policyholder's own policy page (amount due, Pay buttons, statement, documents), as SPEC asks. It is always on the broker's action bar: with nothing due, the page is still the policyholder's statement. If the browser refuses the clipboard, the URL is shown to copy by hand.
+- **Sign-in returns to the page.** The proxy sends a signed-out visitor to `/login?next=<path>`, and sign-in goes back there only if the path is inside the user's own area (`/account…` for a policyholder, `/broker…` for a broker), with no `..` or backslash; otherwise home. So `next` cannot redirect off the site or across roles (unit-tested), and the proxy still checks the role on the page itself.
+- **Timeline document link.** Each transaction row links the PDF it produced (one per transaction: declarations, endorsement or cancellation notice), the same stored bytes the Documents tab serves.
+
 ## 2026-12-18 03:54 · A correction of a coverage that was just replaced asks to preview again; a whole statement line opens its trace
 - **Stale Confirm.** Two brokers (or one stale dialog) correcting the same Cyber coverage: the first commits and replaces the coverage. The second waited on the policy lock; its dialog still names the replaced coverage, which the engine sees only as "not live" (`InvalidCoverageError`, "That coverage is not live on this policy"), a confusing message for what is really a changed policy. Preview and Confirm now check first, under the lock for Confirm: a coverage of this policy that a correction already replaced is `PolicyChangedError`, "Policy changed, preview again." A coverage id that was never on the policy still gets `InvalidCoverageError`.
 - **Trace.** Clicking anywhere on a statement line (the amount included) opens its trace, for the broker and the policyholder. The trace button stretches over its row, so it stays the one keyboard and screen-reader control.

@@ -472,6 +472,7 @@ export async function getPolicyWorkspace(policyId: string) {
       correctsDisplayId: t.correctsTransactionId ? txn.get(t.correctsTransactionId)!.displayId : null,
       actorName,
       aiSuggested: aiConfirmed.has(t.id), // "AI suggested, broker confirmed"
+      document: documentRows.filter((d) => d.transactionId === t.id).map(({ id, displayId, kind }) => ({ id, displayId, kind }))[0] ?? null, // its PDF, one per transaction
       netCents: sum(lines.filter((l) => l.transactionId === t.id && PREMIUM_TYPES.has(l.type))), // what the broker previewed; a cancellation's refund line links to it too
     })),
     documents: documentRows.map((d) => ({ ...d, transactionDisplayId: txn.get(d.transactionId)!.displayId })),

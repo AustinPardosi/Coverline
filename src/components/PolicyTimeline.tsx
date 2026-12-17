@@ -1,8 +1,8 @@
-import { GitCommitVertical, Sparkles } from "lucide-react";
+import { FileText, GitCommitVertical, Sparkles } from "lucide-react";
 import { Money } from "@/components/Money";
 import { EmptyState } from "@/components/Section";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { formatDate, formatMoment, TRANSACTION_LABEL } from "@/lib/format";
+import { DOCUMENT_KIND, formatDate, formatMoment, TRANSACTION_LABEL } from "@/lib/format";
 import type { PolicyWorkspace } from "@/server/services/policyService";
 
 export function PolicyTimeline({ timeline }: { timeline: PolicyWorkspace["timeline"] }) {
@@ -17,6 +17,7 @@ export function PolicyTimeline({ timeline }: { timeline: PolicyWorkspace["timeli
           <TableHead>Recorded</TableHead>
           <TableHead>By</TableHead>
           <TableHead className="text-right">Net</TableHead>
+          <TableHead>Document</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -41,6 +42,17 @@ export function PolicyTimeline({ timeline }: { timeline: PolicyWorkspace["timeli
             <TableCell>{t.actorName ?? "System"}</TableCell>
             <TableCell className="text-right">
               <Money cents={t.netCents} signed />
+            </TableCell>
+            <TableCell>
+              {t.document ? (
+                <a href={`/api/documents/${t.document.id}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-brand hover:underline">
+                  <FileText className="size-3.5" strokeWidth={1.75} />
+                  {DOCUMENT_KIND[t.document.kind]}
+                  <span className="font-mono text-xs text-ink-muted">{t.document.displayId}</span>
+                </a>
+              ) : (
+                <span className="text-ink-muted">None</span>
+              )}
             </TableCell>
           </TableRow>
         ))}
