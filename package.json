@@ -19,6 +19,7 @@
     "stripe:listen": "stripe listen --events checkout.session.completed,checkout.session.expired,payment_intent.processing,payment_intent.succeeded,payment_intent.payment_failed,payment_intent.canceled,refund.created,refund.updated,refund.failed --forward-to localhost:3000/api/webhooks/stripe"
   },
   "dependencies": {
+    "@react-pdf/renderer": "^4.9.2",
     "@vercel/functions": "^4.0.3",
     "bcryptjs": "^3.0.3",
     "class-variance-authority": "^0.7.1",
@@ -26,6 +27,7 @@
     "drizzle-orm": "^0.45.4",
     "iron-session": "^9.1.1",
     "lucide-react": "^1.94.0",
+    "mailtrap": "^6.3.1",
     "next": "^16.5.3",
     "pg": "^8.23.1",
     "radix-ui": "^1.9.0",
