@@ -39,6 +39,7 @@ export const paymentMethod = pgEnum("payment_method", ["card", "us_bank_account"
 export const refundStatus = pgEnum("refund_status", ["pending", "succeeded", "failed", "canceled"]);
 export const docKind = pgEnum("doc_kind", ["declarations", "endorsement", "cancellation_notice"]);
 export const emailStatus = pgEnum("email_status", ["queued", "sent", "captured", "failed"]);
+export const changeRequestStatus = pgEnum("change_request_status", ["open", "done", "declined"]);
 export const provider = pgEnum("provider", ["stripe", "mailtrap", "openrouter"]);
 export const direction = pgEnum("direction", ["inbound", "outbound"]);
 export const eventOutcome = pgEnum("event_outcome", [
@@ -60,6 +61,7 @@ export const paymentSeq = pgSequence("payment_seq");
 export const refundSeq = pgSequence("refund_seq");
 export const documentSeq = pgSequence("document_seq");
 export const certificateSeq = pgSequence("certificate_seq");
+export const changeRequestSeq = pgSequence("change_request_seq");
 
 const displayId = (prefix: string, seqName: string) =>
   text("display_id")
@@ -281,6 +283,25 @@ export const certificates = pgTable("certificates", {
   createdAt: moment("created_at"),
 });
 
+/** A change the policyholder asked for in words. The broker acts on it with the normal dialogs, then closes it. */
+export const changeRequests = pgTable("change_requests", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  displayId: displayId("CR", "change_request_seq"),
+  policyId: uuid("policy_id")
+    .notNull()
+    .references(() => policies.id),
+  requestedByUserId: uuid("requested_by_user_id")
+    .notNull()
+    .references(() => users.id),
+  message: text("message").notNull(),
+  status: changeRequestStatus("status").notNull().default("open"),
+  transactionId: uuid("transaction_id").references(() => policyTransactions.id), // the change it became, when known
+  brokerNote: text("broker_note"), // shown to the policyholder
+  resolvedByUserId: uuid("resolved_by_user_id").references(() => users.id),
+  createdAt: moment("created_at"),
+  resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+});
+
 export const emailMessages = pgTable("email_messages", {
   id: uuid("id").primaryKey().defaultRandom(),
   policyId: uuid("policy_id")
@@ -328,6 +349,7 @@ export const aiSuggestions = pgTable("ai_suggestions", {
   latencyMs: integer("latency_ms"),
   status: text("status").notNull(), // suggested, accepted, edited, rejected, failed
   transactionId: uuid("transaction_id").references(() => policyTransactions.id), // set when the broker confirms
+  changeRequestId: uuid("change_request_id").references(() => changeRequests.id), // the policyholder's request the note came from
   createdAt: moment("created_at"),
 });
 
