@@ -29,6 +29,13 @@
       "when": 1797544957058,
       "tag": "0003_change_limit",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797546323825,
+      "tag": "0004_remove_coverage",
+      "breakpoints": true
     }
   ]
 }

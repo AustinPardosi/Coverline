@@ -25,7 +25,7 @@ import {
 export const userRole = pgEnum("user_role", ["broker", "policyholder"]);
 export const policyStatus = pgEnum("policy_status", ["active", "cancelled"]);
 export const coverageCode = pgEnum("coverage_code", ["GL", "CYBER"]);
-export const txnType = pgEnum("txn_type", ["new_business", "add_coverage", "correct_effective_date", "change_limit", "cancellation"]);
+export const txnType = pgEnum("txn_type", ["new_business", "add_coverage", "correct_effective_date", "change_limit", "remove_coverage", "cancellation"]);
 export const ledgerType = pgEnum("ledger_type", [
   "premium_charge",
   "premium_reversal",
