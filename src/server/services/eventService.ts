@@ -5,6 +5,7 @@ import { db } from "@/server/db/client";
 import { emailMessages, integrationEvents, payments, refunds } from "@/server/db/schema";
 import type { StripeGateway } from "@/server/integrations/stripe";
 import { applyCheckoutSession, applyPaymentIntent } from "./paymentService";
+import { applyRefund } from "./refundService";
 
 type Outbound = {
   provider: "stripe" | "mailtrap" | "openrouter";
@@ -13,6 +14,7 @@ type Outbound = {
   payload: unknown;
   error?: string;
   paymentId?: string;
+  refundId?: string;
 };
 
 /** Every call Coverline makes to a sandbox gets an outbound row in the integration log. */
@@ -72,6 +74,7 @@ export type StripeEventLike = { id: string; type: string; data: { object: object
 
 const PAYMENT_INTENT_EVENTS = new Set(["payment_intent.processing", "payment_intent.succeeded", "payment_intent.payment_failed", "payment_intent.canceled"]);
 const SESSION_EVENTS = new Set(["checkout.session.completed", "checkout.session.expired"]);
+const REFUND_EVENTS = new Set(["refund.created", "refund.updated", "refund.failed"]);
 
 /**
  * The inbound Stripe pipeline (signature already verified): retrieve the object fresh, outside any
@@ -85,7 +88,9 @@ export async function handleStripeEvent(event: StripeEventLike, deps: { stripe: 
       ? { intent: await deps.stripe.paymentIntents.retrieve(objectId) }
       : SESSION_EVENTS.has(event.type)
         ? { session: await deps.stripe.checkout.sessions.retrieve(objectId) }
-        : null;
+        : REFUND_EVENTS.has(event.type)
+          ? { refund: await deps.stripe.refunds.retrieve(objectId) }
+          : null;
 
     const outcome = await db.transaction(async (tx) => {
       const [row] = await tx
@@ -98,12 +103,17 @@ export async function handleStripeEvent(event: StripeEventLike, deps: { stripe: 
         .returning({ id: integrationEvents.id, outcome: integrationEvents.outcome });
       if (row.outcome && row.outcome !== "error") return row.outcome; // handled before
 
-      const result = object?.intent
+      const result: { outcome: NonNullable<Event["outcome"]>; paymentId?: string | null; refundId?: string | null } = object?.intent
         ? await applyPaymentIntent(tx, object.intent)
         : object?.session
           ? await applyCheckoutSession(tx, object.session)
-          : { outcome: "ignored_type" as const, paymentId: null };
-      await tx.update(integrationEvents).set({ outcome: result.outcome, error: null, paymentId: result.paymentId }).where(eq(integrationEvents.id, row.id));
+          : object?.refund
+            ? await applyRefund(tx, object.refund)
+            : { outcome: "ignored_type" };
+      await tx
+        .update(integrationEvents)
+        .set({ outcome: result.outcome, error: null, paymentId: result.paymentId ?? null, refundId: result.refundId ?? null })
+        .where(eq(integrationEvents.id, row.id));
       return result.outcome;
     });
     return { status: 200, outcome };

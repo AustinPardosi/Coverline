@@ -1,12 +1,14 @@
 // An in-memory Stripe for service tests: records every call and keeps the objects it "created".
 import type Stripe from "stripe";
-import type { StripeCheckoutSession, StripeGateway, StripePaymentIntent } from "@/server/integrations/stripe";
+import type { StripeCheckoutSession, StripeGateway, StripePaymentIntent, StripeRefund } from "@/server/integrations/stripe";
 
 export function fakeStripe({ down = false } = {}) {
   const calls: { method: string; params: unknown; options?: unknown }[] = [];
   const sessions = new Map<string, StripeCheckoutSession>();
   const intents = new Map<string, StripePaymentIntent>();
+  const refunds = new Map<string, StripeRefund>();
   const sessionAmounts = new Map<string, number>();
+  let refundAnswer: "succeeded" | "pending" | "down" = "succeeded";
   const found = <T>(map: Map<string, T>, id: string) => {
     const object = map.get(id);
     if (!object) throw new Error(`No such object: ${id}`);
@@ -64,6 +66,35 @@ export function fakeStripe({ down = false } = {}) {
         intents.set(id, intent);
         return intent;
       },
+    },
+    refunds: {
+      /** A card refund: Stripe answers `succeeded` at once (see answerRefunds). */
+      async create(params: Stripe.RefundCreateParams, options: Stripe.RequestOptions) {
+        calls.push({ method: "refunds.create", params, options });
+        if (refundAnswer === "down") throw new Error("Stripe is unreachable");
+        const refund: StripeRefund = {
+          id: `re_test_${refunds.size + 1}`,
+          status: refundAnswer,
+          amount: params.amount!,
+          currency: "usd",
+          metadata: params.metadata as Stripe.Metadata,
+        };
+        refunds.set(refund.id, refund);
+        return refund;
+      },
+      async retrieve(id: string) {
+        return found(refunds, id);
+      },
+    },
+
+    /** How Stripe answers the next refund creates: `pending` is what a bank refund answers, `down` never answers. */
+    answerRefunds(status: typeof refundAnswer) {
+      refundAnswer = status;
+    },
+
+    /** What Stripe reports later about a refund, e.g. card 5126: `succeeded`, then `failed` a few minutes on. */
+    settleRefund(id: string, status: "succeeded" | "failed" | "canceled", failure_reason?: string) {
+      refunds.set(id, { ...found(refunds, id), status, ...(failure_reason && { failure_reason }) });
     },
 
     /** What Stripe does when the customer pays in Checkout: the session completes with a PaymentIntent. */

@@ -1,6 +1,6 @@
 import { hash } from "bcryptjs";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
-import { buildStatement, payableNowCents, planAddCoverage, planCorrection, planIssue } from "@/domain/engine";
+import { buildStatement, payableNowCents, planAddCoverage, planCorrection, planIssue, refundableCreditCents } from "@/domain/engine";
 import { EmailTakenError, NotFoundError, PolicyChangedError } from "@/domain/errors";
 import { RATING_V1 } from "@/domain/rating";
 import type { Calc, Cents, CoverageCode, IsoDate, Plan, PolicyState } from "@/domain/types";
@@ -132,7 +132,7 @@ async function loadState(q: typeof db | Tx, policyId: string): Promise<PolicySta
 }
 
 /** Lock the policy row, then read its state: every write that posts ledger lines starts here. */
-async function lockAndLoad(tx: Tx, policyId: string) {
+export async function lockAndLoad(tx: Tx, policyId: string) {
   if (UUID.test(policyId)) await tx.select({ id: policies.id }).from(policies).where(eq(policies.id, policyId)).for("update");
   return loadState(tx, policyId);
 }
@@ -225,7 +225,7 @@ export async function getPolicyWorkspace(policyId: string) {
     .where(eq(policies.id, policyId));
   if (!row) return null;
 
-  const [transactions, coverageRows, lines, paymentRows] = await Promise.all([
+  const [transactions, coverageRows, lines, paymentRows, refundRows] = await Promise.all([
     db
       .select({ transaction: policyTransactions, actorName: users.name })
       .from(policyTransactions)
@@ -235,6 +235,12 @@ export async function getPolicyWorkspace(policyId: string) {
     db.select().from(coverages).where(eq(coverages.policyId, policyId)),
     db.select().from(ledgerEntries).where(eq(ledgerEntries.policyId, policyId)).orderBy(asc(ledgerEntries.seq)),
     db.select().from(payments).where(eq(payments.policyId, policyId)).orderBy(asc(payments.createdAt), asc(payments.displayId)),
+    db
+      .select({ refund: refunds, paymentDisplayId: payments.displayId })
+      .from(refunds)
+      .innerJoin(payments, eq(payments.id, refunds.paymentId))
+      .where(eq(refunds.policyId, policyId))
+      .orderBy(asc(refunds.createdAt), asc(refunds.displayId)),
   ]);
   const txn = new Map(transactions.map(({ transaction }) => [transaction.id, transaction]));
   const { policy, customer } = row;
@@ -259,6 +265,9 @@ export async function getPolicyWorkspace(policyId: string) {
     balanceCents: sum(lines),
     payableNowCents: payableNowCents({ entries: lines, payments: paymentRows }),
     payments: paymentRows,
+    refundableCreditCents: refundableCreditCents({ entries: lines, refunds: refundRows.map((r) => r.refund) }),
+    // canRetry: Stripe never answered the create call, so "Retry refund" may resend it with the same key.
+    refunds: refundRows.map(({ refund, paymentDisplayId }) => ({ ...refund, paymentDisplayId, canRetry: refund.status === "pending" && !refund.stripeRefundId })),
     premiumCents: sum(lines.filter((l) => PREMIUM_TYPES.has(l.type))),
     coverages: coverageRows
       .map((c) => ({

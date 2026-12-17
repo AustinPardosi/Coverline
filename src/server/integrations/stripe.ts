@@ -14,6 +14,7 @@ export type StripeCustomers = {
 
 export type StripePaymentIntent = Pick<Stripe.PaymentIntent, "id" | "status" | "amount" | "amount_received" | "currency" | "metadata" | "last_payment_error">;
 export type StripeCheckoutSession = Pick<Stripe.Checkout.Session, "id" | "url" | "status" | "payment_intent" | "metadata">;
+export type StripeRefund = Pick<Stripe.Refund, "id" | "status" | "amount" | "currency" | "metadata" | "failure_reason">;
 
 export type StripeGateway = StripeCustomers & {
   checkout: {
@@ -26,6 +27,10 @@ export type StripeGateway = StripeCustomers & {
     retrieve(id: string): Promise<StripePaymentIntent>;
     create(params: Stripe.PaymentIntentCreateParams, options: Stripe.RequestOptions): Promise<StripePaymentIntent>;
     cancel(id: string, params: Stripe.PaymentIntentCancelParams | undefined, options: Stripe.RequestOptions): Promise<StripePaymentIntent>;
+  };
+  refunds: {
+    create(params: Stripe.RefundCreateParams, options: Stripe.RequestOptions): Promise<StripeRefund>;
+    retrieve(id: string): Promise<StripeRefund>;
   };
 };
 

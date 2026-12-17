@@ -11,7 +11,7 @@ const later = (a: IsoDate, b: IsoDate) => (a > b ? a : b);
 const earlier = (a: IsoDate, b: IsoDate) => (a < b ? a : b);
 
 /** Credit minus refunds already on their way back, so money is never refunded twice. */
-function refundable(balanceCents: Cents, refunds: Refund[]): Cents {
+function refundable(balanceCents: Cents, refunds: Pick<Refund, "amountCents" | "status">[]): Cents {
   const pending = sum(refunds.filter((r) => r.status === "pending"));
   return Math.max(0, -balanceCents - pending);
 }
@@ -151,7 +151,7 @@ export function payableNowCents(s: { entries: { amountCents: Cents }[]; payments
 }
 
 /** Credit minus refunds still pending: what "Refund credit" may send back. */
-export function refundableCreditCents(s: PolicyState): Cents {
+export function refundableCreditCents(s: { entries: { amountCents: Cents }[]; refunds: Pick<Refund, "amountCents" | "status">[] }): Cents {
   return refundable(sum(s.entries), s.refunds);
 }
 
