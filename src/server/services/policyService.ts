@@ -160,12 +160,17 @@ export async function loadState(q: typeof db | Tx, policyId: string) {
     : [];
   if (!row) throw new NotFoundError();
   const { policy, customer } = row;
-  const [coverageRows, lines, paymentRows, refundRows] = await Promise.all([
-    q.select().from(coverages).where(and(eq(coverages.policyId, policyId), isNull(coverages.supersededByTransactionId))),
-    q.select().from(ledgerEntries).where(eq(ledgerEntries.policyId, policyId)).orderBy(asc(ledgerEntries.seq)),
-    q.select({ id: payments.id, displayId: payments.displayId, amountCents: payments.amountCents, status: payments.status }).from(payments).where(eq(payments.policyId, policyId)),
-    q.select({ id: refunds.id, paymentId: refunds.paymentId, amountCents: refunds.amountCents, status: refunds.status }).from(refunds).where(eq(refunds.policyId, policyId)),
-  ]);
+  // One after another: inside a transaction `q` is a single connection, and pg refuses overlapping queries on it (pg 9).
+  const coverageRows = await q.select().from(coverages).where(and(eq(coverages.policyId, policyId), isNull(coverages.supersededByTransactionId)));
+  const lines = await q.select().from(ledgerEntries).where(eq(ledgerEntries.policyId, policyId)).orderBy(asc(ledgerEntries.seq));
+  const paymentRows = await q
+    .select({ id: payments.id, displayId: payments.displayId, amountCents: payments.amountCents, status: payments.status })
+    .from(payments)
+    .where(eq(payments.policyId, policyId));
+  const refundRows = await q
+    .select({ id: refunds.id, paymentId: refunds.paymentId, amountCents: refunds.amountCents, status: refunds.status })
+    .from(refunds)
+    .where(eq(refunds.policyId, policyId));
   const { legalName, email, addressLine1, city, state, postalCode } = customer;
   return {
     policyNumber: policy.policyNumber,

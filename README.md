@@ -70,7 +70,7 @@ The sign-in page has a one-click button for each role. Everything runs in test m
 
 1. Sign in as the **broker** and open **CVL-2027-000001**. It is Acme Robotics' policy for 2027-01-01 to 2028-01-01, with General Liability from Jan 1 ($3,650.00) and Cyber from Mar 1 ($1,530.00). Both are paid with real Stripe test payments, so the balance is $0.00.
    > If someone has already corrected it, click **New scenario policy** on the policy list for a fresh, fully paid copy.
-2. Click **Correct effective date**, choose **Feb 22, 2027** and click **Preview**. The engine shows two lines: a reversal of the old charge, −$1,530.00, and a new charge, +$1,565.00 (313 of 365 days). The net is **+$35.00**.
+2. Click **Correct effective date**, choose **Feb 22, 2027**, type a reason (for example "Start date was Feb 22 per signed application") and click **Preview**. The engine shows two lines: a reversal of the old charge, −$1,530.00, and a new charge, +$1,565.00 (313 of 365 days). The net is **+$35.00**.
 3. Click **Confirm and post**. The original charge stays on the statement, struck through and marked as reversed, and the policy now shows **$35.00 due**. An endorsement PDF is emailed to the Mailtrap sandbox.
 4. Click the **+$1,565.00** line. The trace drawer shows the formula ($1,825.00 × 313 ÷ 365), the transaction behind the line, and the balance before and after it.
 5. Sign in as the **policyholder**, open the policy and click **Explain my bill**. Then pay the $35.00 with card `4242 4242 4242 4242`.
@@ -209,7 +209,7 @@ flowchart LR
     class ST,MT,OR ext
 ```
 
-**The layer rule.** Pages and actions call services. Services call the engine and the integrations. The engine (`src/domain`) calls nothing: no database, no network, no clock, no environment variables. "Today" is passed in as an argument, and an ESLint rule fails the build if the engine imports anything outside itself. That is why the money math can be tested exhaustively in milliseconds.
+**The layer rule.** Pages and actions call services. Services call the engine and the integrations. The engine (`src/domain`) calls nothing: no database, no network, no clock, no environment variables. "Today" is passed in as an argument, and an ESLint rule fails `npm run lint`, and so CI, if the engine imports anything outside itself. That is why the money math can be tested exhaustively in milliseconds.
 
 ### Policy lifecycle
 
@@ -466,6 +466,8 @@ src/lib/__tests__           13 tests   formatting (cents, signs, UTC dates, Stri
 src/server/**/__tests__    129 tests   services on a real Postgres 18 (Docker); Stripe, Mailtrap and OpenRouter faked at the boundary
 ```
 
+CI (GitHub Actions, `.github/workflows/ci.yml`) runs typecheck, lint and every test, services included on a Postgres 18 container, on each push to `main` and each pull request.
+
 The spec's **golden numbers** are asserted exactly. A few of them:
 
 | Case | Expected |
@@ -509,7 +511,7 @@ design-system/          logo, IBM Plex fonts, color tokens
 
 ## Run it locally
 
-**Prerequisites:** Node 20.9 or later, Docker (for the service tests), the [Stripe CLI](https://docs.stripe.com/stripe-cli), a Neon database, a Stripe sandbox set to **United States**, and a Mailtrap Email Sandbox.
+**Prerequisites:** Node 22 or later, Docker (for the service tests), the [Stripe CLI](https://docs.stripe.com/stripe-cli), a Neon database, a Stripe sandbox set to **United States**, and a Mailtrap Email Sandbox.
 
 ```bash
 npm install
@@ -550,6 +552,10 @@ npm run typecheck && npm run lint
 | Side effects run after commit in the same request | Enough at this volume, and every call is logged | An outbox table and a queue for emails, refunds and webhooks |
 | A signed single-column ledger | Easy to read and to trace | Full double entry (premium receivable, unearned premium, cash). The earned premium report already computes the unearned figure that account would hold |
 | Reconciliation runs when the broker clicks it | One Stripe read per row is cheap at this size, and a person decides each repair | A scheduled run that alerts on a mismatch, and matching Stripe balance transactions to payouts |
+| 12-month terms only; the end date is derived, never entered | `annual × covered days ÷ term days` only holds for a 12-month term | Short and long terms rated as `annual × days ÷ 365`, with the term length stored on the policy |
+| Only the Cyber add-on's effective date can be corrected | General Liability always starts on the term start, so moving it means a different term | Correcting the term itself: cancel flat and reissue, linked as one change |
+| No changes after cancellation, and no cancelling while a payment is pending | Each would need a rule for money that is already moving | Reinstatement as its own transaction, and a cancellation that waits for, or cancels, the pending payment |
+| One policy per customer email | The policyholder login is the customer's email | Issuing to an existing customer, which also makes the customer-level account above useful |
 
 **Out of scope:** claims, renewals, commissions, underwriting, and ACH returns or disputes after a payment succeeded.
 

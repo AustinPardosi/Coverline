@@ -108,7 +108,7 @@ The spec gives `refundCredit` only a `policyId` and calls it one click. The butt
 The spec has `corrects_transaction_id` but does not say what it holds after a second correction. It holds the transaction that created the coverage being corrected: the first correction of Cyber corrects T2, a second one corrects T3 (the first correction), not T2 again. That matches the money: the second correction reverses T3's charge. The timeline shows it as "corrects CVL-…-T3".
 
 ## 2026-12-17 23:17 · Endorsements need a reason
-The spec lists `reason` as an input of every endorsement. Confirm refuses an empty one ("Give a reason; it is kept on the timeline."), so every T2+ on the timeline says why it happened. Preview does not need it.
+The spec lists `reason` as an input of every endorsement. Confirm refuses an empty one ("Give a reason; it is kept on the timeline."), so every T2+ on the timeline says why it happened. Preview does not need it. _Superseded on 2026-12-18 02:28: the reason is required before Preview too._
 
 ## 2026-12-17 22:44 · A bank payment Stripe never answered stays open
 A card session nobody saw only expires, so a failed create cancels its card payment. A confirmed bank PaymentIntent can still collect money even if its answer was lost, so the bank payment row stays `open` and its webhook finds it by metadata. The policyholder is told it may show up shortly; paying again meanwhile can only overpay, which becomes a credit.
@@ -174,7 +174,7 @@ Every new customer gets a policyholder login with its email, and login emails ar
 A payment's amount is fixed when it starts, so a customer can pay twice (an abandoned Checkout finished later) or pay after a correction lowered the premium or after a cancellation. The extra shows as a credit and the broker refunds it with "Refund credit"; no code expires open Checkout Sessions.
 
 ## 2026-12-17 18:37 · Refunds can fail after they succeed
-Stripe can report a refund `succeeded` and later `failed` (test card 5126 does it within minutes; live refunds up to about 30 days later). So `succeeded` is not final for refunds: a later failure posts a `refund_reversal` line that undoes the refund line and puts the credit back. Retry refund creates a new refund row with a new idempotency key, because reusing the key only returns Stripe's saved first response.
+Stripe can report a refund `succeeded` and later `failed` (test card 5126 does it within minutes; live refunds up to about 30 days later). So `succeeded` is not final for refunds: a later failure posts a `refund_reversal` line that undoes the refund line and puts the credit back. Retry refund creates a new refund row with a new idempotency key, because reusing the key only returns Stripe's saved first response. _Superseded on 2026-12-17 19:17: "Refund credit" makes the new refund row and key; "Retry refund" only resends a call Stripe never answered, with the same key._
 
 ## 2026-12-17 18:37 · Webhook events are recorded in the transaction that applies them
 Storing the event before processing it would turn Stripe's retry of a failed delivery into a "duplicate" that is never processed. The event row now commits with its effect, a row left at `error` is processed again, and the handler applies the object retrieved fresh from Stripe with a compare-and-set on status. Events for payments this database does not have return 200 as `ignored_unknown`.

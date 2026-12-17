@@ -1,0 +1,39 @@
+# Typecheck, lint and every test (unit + services on a real Postgres 18) on each push to main and each PR.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      # The same database as `npm run test:db`: the service tests migrate it and truncate it between tests.
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: coverline
+          POSTGRES_PASSWORD: coverline
+          POSTGRES_DB: coverline_test
+        ports:
+          - 54329:5432
+        options: >-
+          --health-cmd "pg_isready -U coverline -d coverline_test"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      TEST_DATABASE_URL: postgresql://coverline:coverline@127.0.0.1:54329/coverline_test
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
