@@ -6,7 +6,7 @@ import { db } from "@/server/db/client";
 import { aiSuggestions } from "@/server/db/schema";
 import { truncateAll } from "@/server/db/truncate";
 import type { AiClient, JsonRequest } from "@/server/integrations/openrouter";
-import { getOpenSuggestion, recordConfirmation, suggestFromNote } from "@/server/services/aiService";
+import { explainBill, getOpenSuggestion, recordConfirmation, suggestFromNote } from "@/server/services/aiService";
 import { correctEffectiveDate, getPolicyWorkspace, previewCorrection } from "@/server/services/policyService";
 import { createScenarioPolicy } from "@/server/services/scenarioService";
 import { seedDemoPeople } from "@/server/test/demoPeople";
@@ -143,5 +143,84 @@ describe("confirming a suggestion", () => {
     expect(await getOpenSuggestion(result.suggestion.id, other)).toBeNull();
     await recordConfirmation(result.suggestion.id, other, "CVL-2027-000002-T1", { effectiveDate: "2027-02-22", reason: GOOD.reason });
     expect(await db.select().from(aiSuggestions).where(eq(aiSuggestions.id, result.suggestion.id))).toMatchObject([{ status: "suggested", transactionId: null }]);
+  });
+});
+
+describe("explainBill (policyholder)", () => {
+  let acmeId: string;
+  beforeEach(async () => {
+    acmeId = (await getPolicyWorkspace(policyId))!.customer.id;
+    // SPEC step 5: Cyber corrected to Feb 22, $35.00 due. Premium 521500, paid 518000.
+    const cyber = (await getPolicyWorkspace(policyId))!.coverages.find((c) => c.code === "CYBER" && !c.supersededBy)!;
+    await correctEffectiveDate(policyId, { coverageId: cyber.id, newEffectiveDate: "2027-02-22", reason: "Start date was Feb 22 per signed application", expectedNetCents: 3500 }, brokerId, {
+      email: false,
+    });
+  });
+  const answer = (...sentences: string[]) => fakeAi({ sentences });
+  const TEMPLATE = [
+    "Your premium for this policy is $5,215.00, the sum of every charge and adjustment on your statement.",
+    "You have paid $5,180.00.",
+    "That leaves $35.00 to pay.",
+    "Open “Why this amount?” on any line to see how it was calculated.",
+  ];
+
+  it("returns the model's sentences when every dollar amount is on the statement, and logs it", async () => {
+    const ai = answer(
+      "Your Cyber Liability start date moved from Mar 1 to Feb 22, 2027.",
+      "The earlier Cyber charge of $1,530.00 was taken back and replaced by a charge of $1,565.00 for 313 days.",
+      "That difference is why you now owe $35.",
+    );
+    expect(await explainBill(policyId, acmeId, brokerId, { ai })).toEqual({
+      source: "ai",
+      sentences: [
+        "Your Cyber Liability start date moved from Mar 1 to Feb 22, 2027.",
+        "The earlier Cyber charge of $1,530.00 was taken back and replaced by a charge of $1,565.00 for 313 days.",
+        "That difference is why you now owe $35.",
+      ],
+    });
+    expect(await logged()).toMatchObject([{ kind: "explain_bill", status: "suggested", policyId, model: "test/model" }]);
+  });
+
+  it("sends only the statement lines and their calc: plain titles, amounts, balances, no names or internal IDs", async () => {
+    const ai = answer("a.", "b.", "c.");
+    await explainBill(policyId, acmeId, brokerId, { ai });
+    const { user, system, name } = ai.requests[0];
+
+    expect(name).toBe("explain_bill");
+    expect(system).toContain("never add, subtract or compute new amounts");
+    const input = JSON.parse(user);
+    expect(input.balance).toBe("$35.00");
+    expect(input.lines).toHaveLength(6);
+    expect(input.lines[5]).toEqual({
+      date: "2027-02-22",
+      what: "Cyber Liability premium",
+      amount: "+$1,565.00",
+      balanceAfter: "$35.00",
+      calc: { annualPremium: "$1,825.00", coveredDays: 313, termDays: 365, from: "2027-02-22", to: "2028-01-01" },
+    });
+    expect(user).not.toMatch(/Acme|@|L-\d|PAY-|CVL-|pi_|premium_charge/);
+  });
+
+  it("replaces an answer with a dollar amount that is not on the statement by the template, and logs it as rejected", async () => {
+    const ai = answer("Your policy costs $5,215.00.", "You paid $5,180.00.", "You owe $40.00.");
+    expect(await explainBill(policyId, acmeId, brokerId, { ai })).toEqual({ source: "template", sentences: TEMPLATE });
+    expect(await logged()).toMatchObject([{ kind: "explain_bill", status: "rejected" }]);
+  });
+
+  it.each([
+    ["a failed call", new AiUnavailableError()],
+    ["a reply that breaks the schema", { sentences: ["Only one sentence."] }],
+  ])("falls back to the template on %s and logs it as failed", async (_, reply) => {
+    expect(await explainBill(policyId, acmeId, brokerId, { ai: fakeAi(reply) })).toEqual({ source: "template", sentences: TEMPLATE });
+    expect(await logged()).toMatchObject([{ kind: "explain_bill", status: "failed" }]);
+  });
+
+  it("gives the template without calling anything when no model is configured", async () => {
+    expect(await explainBill(policyId, acmeId, brokerId, { ai: null })).toEqual({ source: "template", sentences: TEMPLATE });
+    expect(await logged()).toEqual([]);
+  });
+
+  it("refuses another customer's policy", async () => {
+    await expect(explainBill(policyId, "00000000-0000-4000-8000-000000000000", brokerId, { ai: answer("a.", "b.", "c.") })).rejects.toThrow("Policy not found.");
   });
 });

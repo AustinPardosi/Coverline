@@ -36,8 +36,7 @@ export function createOpenRouter({ apiKey, model, fetch = globalThis.fetch }: { 
         if (!response.ok || error || typeof content !== "string") throw new Error(error?.message ?? `OpenRouter answered ${response.status}`);
         return JSON.parse(content);
       } catch (cause) {
-        console.error("OpenRouter call failed:", cause instanceof Error ? cause.message : cause);
-        throw new AiUnavailableError();
+        throw new AiUnavailableError(cause);
       }
     },
   };

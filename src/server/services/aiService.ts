@@ -1,14 +1,16 @@
-// Email to action: a model drafts one policy action from a note the broker pastes. It never posts and never calculates:
-// the page opens the normal dialog pre-filled, the engine previews and the broker confirms. Every call is logged in ai_suggestions.
+// The AI helpers. A model reads text and drafts; it never posts and never calculates. Every call is logged in ai_suggestions.
+// Email to action: the page opens the normal dialog pre-filled, the engine previews and the broker confirms.
+// Explain my bill: plain sentences from the statement, kept only if every dollar amount in them is on the statement.
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { AiUnavailableError, NotFoundError, PolicyNotActiveError } from "@/domain/errors";
 import { RATING_V1 } from "@/domain/rating";
-import { formatDate } from "@/lib/format";
+import { formatDate, formatMoney } from "@/lib/format";
 import { db } from "@/server/db/client";
 import { aiSuggestions, policyTransactions } from "@/server/db/schema";
 import { getAi, type AiClient } from "@/server/integrations/openrouter";
 import { getPolicyWorkspace, type PolicyWorkspace } from "./policyService";
+import { traceStatement } from "./traceService";
 
 const ACTIONS = ["add_coverage", "correct_effective_date", "cancel_policy", "none"] as const;
 
@@ -62,6 +64,28 @@ export type Suggestion = {
 
 const squash = (text: string) => text.replace(/\s+/g, " ").trim();
 
+type LoggedCall = { policyId: string; userId: string; kind: "email_to_action" | "explain_bill"; inputText: string; output: unknown; model: string; startedAt: number };
+
+/** One ai_suggestions row per model call, whatever came of it. */
+async function logCall(call: LoggedCall, status: "failed" | "rejected" | "suggested") {
+  const { startedAt, ...values } = call;
+  const [row] = await db
+    .insert(aiSuggestions)
+    .values({ ...values, latencyMs: Date.now() - startedAt, status })
+    .returning({ id: aiSuggestions.id });
+  return row.id;
+}
+
+/** Ask for JSON; a failed call comes back as `{ error }` so it is logged like any other answer. */
+async function ask(ai: AiClient, request: Parameters<AiClient["completeJson"]>[0]) {
+  try {
+    return { failed: false, output: await ai.completeJson(request) };
+  } catch (error) {
+    const cause = error instanceof Error && error.cause instanceof Error ? error.cause : error; // e.g. "The operation was aborted due to timeout"
+    return { failed: true, output: { error: cause instanceof Error ? cause.message : String(cause) } as unknown };
+  }
+}
+
 /** Why Coverline will not pre-fill this reply: "" when the model could not tell, a reason when a check failed, undefined when it is usable. */
 function refusal(r: Reply, note: string, ws: PolicyWorkspace): string | undefined {
   if (r.action === "none" || r.confidence === "low") return "";
@@ -110,22 +134,11 @@ export async function suggestFromNote(
   const today = new Date().toISOString().slice(0, 10);
   const user = `Policy term: ${ws.policy.termStart} to ${ws.policy.termEnd} (the end date is not covered). Today: ${today}.\nCoverages on the policy: ${coverages}.\n\nNote:\n${note}`;
 
-  const started = Date.now();
-  let raw: unknown;
-  let failed = false;
-  try {
-    raw = await ai.completeJson({ name: "email_to_action", schema: SCHEMA, system: SYSTEM, user });
-  } catch (error) {
-    failed = true;
-    raw = { error: error instanceof Error ? error.message : String(error) };
-  }
-  const log = async (status: "failed" | "rejected" | "suggested") => {
-    const values = { policyId, userId: actorUserId, kind: "email_to_action", inputText: note, output: raw, model: ai.model, latencyMs: Date.now() - started, status };
-    const [row] = await db.insert(aiSuggestions).values(values).returning({ id: aiSuggestions.id });
-    return row.id;
-  };
+  const startedAt = Date.now();
+  const { failed, output } = await ask(ai, { name: "email_to_action", schema: SCHEMA, system: SYSTEM, user });
+  const log = (status: "failed" | "rejected" | "suggested") => logCall({ policyId, userId: actorUserId, kind: "email_to_action", inputText: note, output, model: ai.model, startedAt }, status);
 
-  const reply = Reply.safeParse(raw);
+  const reply = Reply.safeParse(output);
   if (failed || !reply.success) {
     await log("failed");
     throw new AiUnavailableError();
@@ -163,4 +176,95 @@ export async function recordConfirmation(id: string, policyId: string, transacti
     .update(aiSuggestions)
     .set({ transactionId: t.id, status: edited ? "edited" : "accepted" })
     .where(and(eq(aiSuggestions.id, id), eq(aiSuggestions.status, "suggested"))); // a double submit links once
+}
+
+const BILL_SCHEMA = {
+  type: "object",
+  properties: { sentences: { type: "array", items: { type: "string" }, description: "3 to 5 short plain sentences" } },
+  required: ["sentences"],
+  additionalProperties: false,
+};
+const Bill = z.object({ sentences: z.array(z.string().trim().min(1)).min(3).max(5) });
+
+const BILL_SYSTEM = [
+  "You explain an insurance policy's bill to the policyholder in 3 to 5 short, plain sentences.",
+  "Use only the statement lines you are given, in order, and say why the balance is what it is.",
+  "Only mention dollar amounts exactly as they appear in the input; never add, subtract or compute new amounts.",
+  "No codes, no jargon, no line numbers.",
+].join("\n");
+
+/** Every dollar amount written in a text, in cents: "$1,565.00", "−$35.00" and "$35" all count. */
+function dollarAmounts(text: string): number[] {
+  return [...text.matchAll(/\$\s?(\d[\d,]*)(?:\.(\d{1,2}))?/g)].map(([, dollars, cents = "0"]) => Number(dollars.replace(/,/g, "")) * 100 + Number(cents.padEnd(2, "0")));
+}
+
+/** The explanation Coverline writes itself, from the ledger, when the model's cannot be used. */
+function templateExplanation(ws: PolicyWorkspace): string[] {
+  const total = (types: string[]) => ws.statement.filter((l) => types.includes(l.type)).reduce((sum, l) => sum + l.amountCents, 0);
+  const paid = -total(["payment"]);
+  const refunded = total(["refund", "refund_reversal"]);
+  const balance = ws.balanceCents;
+  return [
+    `Your premium for this policy is ${formatMoney(ws.premiumCents)}, the sum of every charge and adjustment on your statement.`,
+    paid > 0 ? `You have paid ${formatMoney(paid)}.` : "You have not paid anything yet.",
+    ...(refunded > 0 ? [`${formatMoney(refunded)} has been refunded to you.`] : []),
+    balance > 0 ? `That leaves ${formatMoney(balance)} to pay.` : balance < 0 ? `That leaves a credit of ${formatMoney(-balance)} on your policy.` : "That leaves nothing to pay.",
+    "Open “Why this amount?” on any line to see how it was calculated.",
+  ];
+}
+
+/** Explain my bill: the model's sentences if every dollar amount in them is on the statement, else the template. */
+export async function explainBill(
+  policyId: string,
+  customerId: string,
+  userId: string,
+  deps: { ai?: AiClient | null } = {},
+): Promise<{ source: "ai" | "template"; sentences: string[] }> {
+  const ws = await getPolicyWorkspace(policyId);
+  if (!ws || ws.customer.id !== customerId) throw new NotFoundError("Policy");
+  const template = { source: "template" as const, sentences: templateExplanation(ws) };
+  const ai = deps.ai === undefined ? getAi() : deps.ai;
+  if (!ai) return template;
+
+  // Only the statement lines and their calc, in the policyholder's words: no names, IDs or type names.
+  const titles = traceStatement(ws, "policyholder");
+  const input = {
+    balance: formatMoney(ws.balanceCents),
+    lines: ws.statement.map((l, i) => {
+      const c = l.calc;
+      return {
+        date: l.effectiveDate,
+        what: titles[i].title,
+        amount: formatMoney(l.amountCents, { signed: true }),
+        balanceAfter: formatMoney(l.balanceCents),
+        ...(c && {
+          calc: {
+            annualPremium: formatMoney(c.annualPremiumCents),
+            coveredDays: c.coveredDays,
+            termDays: c.termDays,
+            from: c.from,
+            to: c.to,
+            ...(c.chargedCents !== undefined && { charged: formatMoney(c.chargedCents) }),
+          },
+        }),
+      };
+    }),
+  };
+  const user = JSON.stringify(input);
+  const startedAt = Date.now();
+  const { failed, output } = await ask(ai, { name: "explain_bill", schema: BILL_SCHEMA, system: BILL_SYSTEM, user });
+  const log = (status: "failed" | "rejected" | "suggested") => logCall({ policyId, userId, kind: "explain_bill", inputText: user, output, model: ai.model, startedAt }, status);
+
+  const reply = Bill.safeParse(output);
+  if (failed || !reply.success) {
+    await log("failed");
+    return template;
+  }
+  const onStatement = new Set(dollarAmounts(user));
+  if (dollarAmounts(reply.data.sentences.join(" ")).some((cents) => !onStatement.has(cents))) {
+    await log("rejected");
+    return template;
+  }
+  await log("suggested");
+  return { source: "ai", sentences: reply.data.sentences };
 }

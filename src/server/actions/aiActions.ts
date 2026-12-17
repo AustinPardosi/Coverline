@@ -23,3 +23,14 @@ export async function suggestFromNote(policyId: string, _prev: ActionResult<neve
   }
   redirect(`/broker/policies/${policyId}?suggestion=${suggestionId}`);
 }
+
+/** Explain my bill: the policyholder's own policy only; the template when the model's answer cannot be used. */
+export async function explainMyBill(policyId: string): Promise<ActionResult<{ source: "ai" | "template"; sentences: string[] }>> {
+  const session = await requireRole("policyholder");
+  if (!z.uuid().safeParse(policyId).success || !session.customerId) return { ok: false, error: { code: "NotFoundError", message: "Policy not found." } };
+  try {
+    return { ok: true, data: await aiService.explainBill(policyId, session.customerId, session.userId) };
+  } catch (error) {
+    return toFailure(error);
+  }
+}
