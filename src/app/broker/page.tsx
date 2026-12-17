@@ -1,9 +1,9 @@
-import { CircleDollarSign, FileText, Plus, Search, Undo2, Wallet } from "lucide-react";
+import { ChevronDown, CircleDollarSign, FileText, FlaskConical, Plus, Search, Undo2, Wallet } from "lucide-react";
 import Link from "next/link";
 import { ActionButton } from "@/components/ActionButton";
 import { Money } from "@/components/Money";
 import { StatusBadge } from "@/components/StatusBadge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatDate, formatMoment } from "@/lib/format";
@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 import { createScenarioPolicy } from "@/server/actions/policyActions";
 import { requireRole } from "@/server/auth/guards";
 import { listPolicies } from "@/server/services/policyService";
+import { SCENARIOS, type Scenario } from "@/server/services/scenarioService";
 
 export default async function Page({ searchParams }: PageProps<"/broker">) {
   await requireRole("broker");
@@ -32,7 +33,28 @@ export default async function Page({ searchParams }: PageProps<"/broker">) {
           <p className="text-sm text-ink-muted">Every Startup Liability policy you administer, with its balance and last activity.</p>
         </div>
         <div className="flex gap-2">
-          <ActionButton action={createScenarioPolicy} label="New scenario policy" pendingLabel="Creating and paying…" />
+          <details className="group relative">
+            <summary className={cn(buttonVariants({ variant: "outline" }), "cursor-pointer list-none [&::-webkit-details-marker]:hidden")}>
+              <FlaskConical />
+              Demo scenarios
+              <ChevronDown className="transition-transform group-open:rotate-180" />
+            </summary>
+            <div className="absolute right-0 z-20 mt-2 w-[28rem] space-y-1 rounded-md border border-line bg-surface p-2 shadow-lg">
+              <p className="px-2 pt-1 pb-2 text-xs text-ink-muted">
+                A fresh Acme Robotics policy in one of the spec&apos;s golden states, through the real actions and Stripe test cards. No email is sent. Takes
+                about 15 seconds.
+              </p>
+              {(Object.entries(SCENARIOS) as [Scenario, (typeof SCENARIOS)[Scenario]][]).map(([key, s]) => (
+                <div key={key} className="flex items-center justify-between gap-3 rounded-sm px-2 py-2 hover:bg-brand-tint/40">
+                  <div className="space-y-0.5">
+                    <p className="text-sm font-medium">{s.title}</p>
+                    <p className="text-xs text-ink-muted">{s.detail}</p>
+                  </div>
+                  <ActionButton action={createScenarioPolicy.bind(null, key)} label="Create" pendingLabel="Creating…" size="sm" />
+                </div>
+              ))}
+            </div>
+          </details>
           <Button asChild>
             <Link href="/broker/customers/new">
               <Plus />
@@ -86,7 +108,7 @@ export default async function Page({ searchParams }: PageProps<"/broker">) {
             {rows.length === 0 && (
               <TableRow>
                 <TableCell colSpan={7} className="py-12 text-center whitespace-normal text-ink-muted">
-                  {search ? `No policy matches “${search}”.` : "No policies yet. Issue one with New policy, or create the test scenario with New scenario policy."}
+                  {search ? `No policy matches “${search}”.` : "No policies yet. Issue one with New policy, or make one from Demo scenarios."}
                 </TableCell>
               </TableRow>
             )}

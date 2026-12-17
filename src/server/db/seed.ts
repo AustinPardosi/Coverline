@@ -1,5 +1,5 @@
 // The demo users, Acme Robotics Inc. and its scenario policy CVL-2027-000001, built by the same service as
-// "New scenario policy": real Stripe test payments, at the real time, no email. Run on an empty database
+// Demo scenarios, "Paid in full": real Stripe test payments, at the real time, no email. Run on an empty database
 // (`npm run db:reset` empties it first).
 import { hash } from "bcryptjs";
 import { DEMO_BROKER_EMAIL, DEMO_PASSWORD, DEMO_POLICYHOLDER_EMAIL } from "@/lib/demo";

@@ -106,7 +106,7 @@ export async function startBankPayment(
 }
 
 /**
- * The seed and "New scenario policy": the whole payable amount, by a card PaymentIntent confirmed on the
+ * The seed and the demo scenarios: the whole payable amount, by a card PaymentIntent confirmed on the
  * server with Stripe's test card `pm_card_visa`. It succeeds at once, so the payment line posts here,
  * through the webhook's own function; the webhook that follows finds it `already_applied`.
  */

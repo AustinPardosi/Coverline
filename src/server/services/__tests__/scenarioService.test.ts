@@ -78,6 +78,32 @@ describe("createScenarioPolicy", () => {
     expect(a!.balanceCents).toBe(0);
   });
 
+  // Demo scenarios: the paid scenario, then one more real action each, with the golden numbers.
+  it.each([
+    ["correction_due", "correct_effective_date", [-153000, 156500], 3500, "active"],
+    ["correction_credit", "correct_effective_date", [-153000, 149500], -3500, "active"],
+    ["limits", "change_limit", [-365000, 181000, 276000], 92000, "active"],
+    ["cancelled", "cancellation", [-184000, -92000, 276000], 0, "cancelled"],
+  ] as const)("%s: T3 is %s, posting %j, leaving %i, with no email", async (scenario, type, amounts, balance, status) => {
+    const { policyId } = await createScenarioPolicy(brokerId, { stripe: fakeStripe() }, scenario);
+    const ws = (await getPolicyWorkspace(policyId))!;
+
+    expect(ws.timeline.map((t) => t.type)).toEqual(["new_business", "add_coverage", type]);
+    expect(ws.statement.slice(4).map((l) => l.amountCents)).toEqual(amounts); // after the paid scenario's four lines
+    expect(ws.balanceCents).toBe(balance);
+    expect(ws.policy.status).toBe(status);
+    expect(ws.documents.every((d) => d.email === null)).toBe(true);
+  });
+
+  it("the correction credit is ready for Refund credit; the cancellation refunded $2,760.00 from the $3,650.00 payment", async () => {
+    const stripe = fakeStripe(); // one fake for both: its test ids would repeat
+    const credit = (await getPolicyWorkspace((await createScenarioPolicy(brokerId, { stripe }, "correction_credit")).policyId))!;
+    expect(credit.refundableCreditCents).toBe(3500);
+
+    const cancelled = (await getPolicyWorkspace((await createScenarioPolicy(brokerId, { stripe }, "cancelled")).policyId))!;
+    expect(cancelled.refunds.map((r) => [r.status, r.amountCents, r.paymentDisplayId])).toEqual([["succeeded", 276000, "PAY-000003"]]);
+  });
+
   it("refuses when the seeded Acme Robotics is missing", async () => {
     await truncateAll(db);
     await expect(createScenarioPolicy(brokerId, { stripe: fakeStripe() })).rejects.toThrow("Acme Robotics Inc. not found.");

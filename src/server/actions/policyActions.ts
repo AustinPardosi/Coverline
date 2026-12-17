@@ -45,12 +45,14 @@ export async function createCustomerAndIssuePolicy(_prev: ActionResult<never> | 
   redirect(`/broker/policies/${policyId}?issued=1`);
 }
 
-/** "New scenario policy": a fresh, fully paid copy of the debrief scenario for Acme Robotics, then open it. */
-export async function createScenarioPolicy(): Promise<ActionResult<never>> {
+/** Demo scenarios: a fresh Acme Robotics policy in one of the golden states, then open it. The name is bound on the server but still checked. */
+export async function createScenarioPolicy(scenario: unknown): Promise<ActionResult<never>> {
   const session = await requireRole("broker");
+  const name = z.enum(Object.keys(scenarioService.SCENARIOS) as [scenarioService.Scenario]).safeParse(scenario);
+  if (!name.success) return { ok: false, error: { code: "invalid_input", message: "Pick a demo scenario." } };
   let policyId: string;
   try {
-    ({ policyId } = await scenarioService.createScenarioPolicy(session.userId, { stripe: getStripe() }));
+    ({ policyId } = await scenarioService.createScenarioPolicy(session.userId, { stripe: getStripe() }, name.data));
   } catch (error) {
     return toFailure(error);
   }
