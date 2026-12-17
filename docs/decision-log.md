@@ -2,6 +2,12 @@
 
 Newest at the top. Times are local (WIB, UTC+7). Entries marked "planning" were made on 2026-12-17 while writing the spec, before the 48-hour trial window started; their exact times were not recorded.
 
+## 2026-12-17 21:52 · Idempotency keys carry the row's UUID
+The spec's keys were `${displayId}:${action}` (`PAY-000001:create`). Stripe keeps a key for 24 hours and replays the first response for it, or errors when the parameters differ, and a key must be unique within the account. Dev and production share one Stripe sandbox and both start their sequences at 1, and `db:reset` restarts them, so `PAY-000001:create` would come back with another database's PaymentIntent. Keys are now `${displayId}:${action}:${row uuid}`: still readable in the Stripe dashboard, unique across databases and resets, and the same for every retry of one row.
+
+## 2026-12-17 21:52 · Service tests on a Neon `test` branch
+`npm test` runs the pure engine tests and, when `TEST_DATABASE_URL` is set, the service tests against a Neon `test` branch (no expiry, migrated by the test run, truncated between tests) with a fake Stripe client passed in. The tests refuse a URL on dev's host. Without the variable the service tests are skipped with a warning, so a fresh clone still runs `npm test`.
+
 ## 2026-12-17 21:38 · A return premium's trace carries what was charged
 A return premium is charged − earned, not a pro-rata share of the unused days: the two can differ by a cent when a day count lands on an exact half cent (annual 100001 in a 366-day term, cancelled at day 183). So its `calc` describes the earned part (used days, coverage start to cancel date) and adds `chargedCents`; the trace shows charged − earned exactly, and Explain my bill finds every figure in its input. A return that rounds to zero (a tiny premium cancelled near the term end) posts no line, since the ledger refuses a zero amount.
 

@@ -43,7 +43,7 @@ npm run dev          # next dev
 npm run build        # next build
 npm run typecheck    # next typegen && tsc --noEmit (typegen writes PageProps / LayoutProps)
 npm run lint         # eslint . (Next 16 removed next lint)
-npm test             # vitest run
+npm test             # vitest run: unit tests, plus service tests on the Neon `test` branch when TEST_DATABASE_URL is set
 npm run test:watch
 npm run db:generate  # drizzle-kit generate
 npm run db:migrate   # apply migrations (drizzle.config.ts: process.loadEnvFile('.env.local'), DATABASE_URL_UNPOOLED)
@@ -138,7 +138,7 @@ Policy CVL-2027-000001, term `2027-01-01` to `2028-01-01` (365 days).
 - Bank (test): server creates and confirms a PaymentIntent with `allowed_payment_method_types=['us_bank_account']`, `payment_method` = a test token, `mandate_data.customer_acceptance` (`type: 'online'`, request `ip_address` + `user_agent`), `customer`, `metadata.payment_id`. Confirm returns `processing`; success and failure arrive by webhook. Tokens: `pm_usBankAccount_success`, `pm_usBankAccount_processing` (stays pending), `pm_usBankAccount_insufficientFunds` (fails, asynchronously). If confirm returns `requires_action`, stop and tell me (Checkout fallback in SPEC).
 - Test cards: `4242 4242 4242 4242` succeeds; `4000 0000 0000 5126` (`pm_card_refundFail`) charge succeeds, its refund starts `succeeded` and turns `failed` a few minutes later. Seed and scenario payments use `pm_card_visa`, confirmed on the server.
 - Refund: `POST /v1/refunds` with `payment_intent`, `amount`, `metadata.refund_id`, one call per allocation slice.
-- Every POST sends `Idempotency-Key: ${displayId}:${action}`, e.g. `PAY-000004:create`, with identical parameters on a retry. A retry after no answer reuses the key; a deliberate new attempt (Refund credit again after a refund failed) is a new row with a new key, because a reused key only returns Stripe's saved first response.
+- Every POST sends `Idempotency-Key: ${displayId}:${action}:${row uuid}`, e.g. `PAY-000004:create:6c58902e-…` (`idempotencyKey()` in `src/server/integrations/stripe.ts`), with identical parameters on a retry. The UUID is there because display IDs repeat after `db:reset` and between dev and production, which share one Stripe sandbox. A retry after no answer reuses the key; a deliberate new attempt (Refund credit again after a refund failed) is a new row with a new key, because a reused key only returns Stripe's saved first response.
 - Webhook events: `checkout.session.completed`, `checkout.session.expired`, `payment_intent.processing`, `payment_intent.succeeded`, `payment_intent.payment_failed`, `payment_intent.canceled`, `refund.created`, `refund.updated`, `refund.failed`. Webhook endpoint on the same API version as the SDK.
 - Verify the signature with `stripe.webhooks.constructEvent` on the **raw** body (`await req.text()`). Then retrieve the object fresh from Stripe and apply that, not the event body.
  
