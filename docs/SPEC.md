@@ -691,8 +691,8 @@ coverline/
   CLAUDE.md
   docs/SPEC.md docs/PROMPTS.md docs/decision-log.md docs/evidence/
   drizzle/                      # migrations, incl. append-only trigger
-  proxy.ts                      # role guards for /broker and /account (Next 16 name for middleware)
   src/
+    proxy.ts                    # role guards for /broker and /account (Next 16 name for middleware; sits beside app/)
     app/
       login/page.tsx
       broker/page.tsx                     # policy list + KPIs

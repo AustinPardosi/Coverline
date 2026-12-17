@@ -2,6 +2,9 @@
 
 Newest at the top. Times are local (WIB, UTC+7). Entries marked "planning" were made on 2026-12-17 while writing the spec, before the 48-hour trial window started; their exact times were not recorded.
 
+## 2026-12-17 21:24 · Cache Components off
+Next 16.5's `create-next-app` turns on `cacheComponents` by default. Coverline leaves it off: every page reads the session cookie and live money data on each request, so there is nothing worth prerendering, and Cache Components refuses the `export const runtime = 'nodejs'` that the PDF routes need for `@react-pdf/renderer`. Pages stay plain dynamic Server Components. In the same file, `next dev` is told not to write an `AGENTS.md`: this repo keeps its agent rules in `CLAUDE.md`.
+
 ## 2026-12-17 19:17 · A failed refund is refunded again with "Refund credit"
 A failed refund puts the credit back, and "Refund credit" already refunds the refundable credit as a new refund row with a new idempotency key, so a separate retry path for failures is gone. "Retry refund" stays only for a refund whose Stripe call never got an answer: it resends the same request with the same key.
 

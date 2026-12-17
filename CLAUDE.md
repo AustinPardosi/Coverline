@@ -16,7 +16,8 @@ If this file and `docs/SPEC.md` disagree, stop and ask me.
 ## Stack
  
 - Next.js 16 (App Router) + TypeScript, Server Actions for user actions, route handlers only for webhooks and PDFs
-  - Next 16: route guards live in `proxy.ts` (the old `middleware.ts`, Node runtime); `cookies()`, `headers()` and `params` must be awaited; `next lint` no longer exists.
+  - Next 16.5 ships its own docs in `node_modules/next/dist/docs/`: read the relevant one before using an API you are unsure of. Cache Components is off and `next dev` is told not to write an `AGENTS.md` (`next.config.ts`).
+  - Next 16: route guards live in `src/proxy.ts` (the old `middleware.ts`, Node runtime; Next looks for it beside `app/`, so with `src/` it goes in `src/`); `cookies()`, `headers()` and `params` must be awaited; `next lint` no longer exists.
 - Tailwind + shadcn/ui
 - Postgres on Neon, Drizzle ORM + drizzle-kit migrations
   - `drizzle-orm/node-postgres` on one module-level `pg` Pool, registered with `attachDatabasePool(pool)` from `@vercel/functions` (Neon's recommendation for Vercel Fluid). We need interactive transactions for `select ... for update`; the Neon HTTP driver cannot do them.
@@ -40,7 +41,7 @@ Create these scripts in `package.json` if they do not exist:
 ```bash
 npm run dev          # next dev
 npm run build        # next build
-npm run typecheck    # tsc --noEmit
+npm run typecheck    # next typegen && tsc --noEmit (typegen writes PageProps / LayoutProps)
 npm run lint         # eslint . (Next 16 removed next lint)
 npm test             # vitest run
 npm run test:watch
@@ -69,9 +70,9 @@ src/
     auth/              # session, guards
     actions/           # Server Actions
   pdf/                 # Declarations, Endorsement, CancellationNotice
+  proxy.ts             # /broker/* = broker only, /account/* = policyholder only (actions re-check the session and ownership)
 drizzle/               # migrations (include the append-only trigger and display-ID sequences)
 docs/                  # SPEC.md, decision-log.md, PROMPTS.md, evidence/
-proxy.ts               # /broker/* = broker only, /account/* = policyholder only (actions re-check the session and ownership)
 ```
  
 **Layer rule:** pages and actions call services. Services call the domain engine and the integrations. The domain engine calls nothing: no database, no network, no `Date.now()`, no env vars. Pass "today" in as an argument.
