@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 import type { PolicyWorkspace } from "@/server/services/policyService";
 import type { Trace } from "@/server/services/traceService";
 
-/** Every ledger line in posting order with its running balance. Reversed lines stay, struck through. Click a line to trace it. */
+/** Every ledger line in posting order with its running balance. Reversed lines stay, struck through. Click anywhere on a line to trace it. */
 export function StatementTable({ rows, traces }: { rows: PolicyWorkspace["statement"]; traces: Trace[] }) {
   if (rows.length === 0) return <EmptyState icon={<ScrollText />}>No ledger lines yet.</EmptyState>;
   const closing = rows[rows.length - 1].balanceCents;
@@ -29,7 +29,8 @@ export function StatementTable({ rows, traces }: { rows: PolicyWorkspace["statem
         {rows.map((r, i) => {
           const reversed = r.reversedByDisplayId !== null;
           return (
-            <TableRow key={r.id} className={reversed ? "text-ink-muted" : undefined}>
+            // The trace button stretches over its row (after:inset-0), so a click anywhere on the line opens it.
+            <TableRow key={r.id} className={cn("relative cursor-pointer", reversed && "text-ink-muted")}>
               <TableCell className="font-mono text-xs">{r.displayId}</TableCell>
               <TableCell>{formatDate(r.effectiveDate)}</TableCell>
               <TableCell className="text-ink-muted">{formatMoment(r.postedAt)}</TableCell>
@@ -37,7 +38,7 @@ export function StatementTable({ rows, traces }: { rows: PolicyWorkspace["statem
                 <TraceDrawer
                   trace={traces[i]}
                   className={cn(
-                    "font-medium underline decoration-line-strong/60 decoration-dotted underline-offset-4 hover:text-brand hover:decoration-brand",
+                    "font-medium underline decoration-line-strong/60 decoration-dotted underline-offset-4 after:absolute after:inset-0 hover:text-brand hover:decoration-brand",
                     reversed && "font-normal no-underline line-through decoration-line-strong decoration-solid",
                   )}
                 >

@@ -100,7 +100,7 @@ export default async function Page({ params }: PageProps<"/account/policies/[id]
               const row = ws.statement[i];
               const replaced = row.reversedByDisplayId !== null; // the original charge stays, marked, and is taken back below
               return (
-                <li key={t.lineId} className={cn("flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3", replaced && "text-ink-muted")}>
+                <li key={t.lineId} className={cn("relative flex cursor-pointer flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 hover:bg-paper/60", replaced && "text-ink-muted")}>
                   <span className="w-32">
                     <span className="block">{formatDate(row.effectiveDate)}</span>
                     <span className="block text-xs text-ink-muted">recorded {recordedOn(row.postedAt)}</span>
@@ -114,7 +114,7 @@ export default async function Page({ params }: PageProps<"/account/policies/[id]
                     <span className="sr-only">Balance after this line: </span>
                     <Money cents={row.balanceCents} />
                   </span>
-                  <TraceDrawer trace={t} className="w-32 text-right text-sm text-brand hover:underline">
+                  <TraceDrawer trace={t} className="w-32 text-right text-sm text-brand after:absolute after:inset-0 hover:underline">
                     Why this amount?
                   </TraceDrawer>
                 </li>
