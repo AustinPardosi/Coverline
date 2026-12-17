@@ -2,6 +2,12 @@
 
 Newest at the top. Times are local (WIB, UTC+7). Entries marked "planning" were made on 2026-12-17 while writing the spec, before the 48-hour trial window started; their exact times were not recorded.
 
+## 2026-12-18 00:36 · Service tests on a local Docker Postgres
+Replaces the 21:52 entry below. The Neon `test` branch is in London (eu-west-2): about 180 ms a query from Indonesia, and the service tests make thousands of sequential queries, so a full `npm test` took 9 to 16 minutes and a dropped connection failed tests that had nothing wrong with them. The service tests now run on Postgres 18 (Neon's major version) in a Docker container from `compose.yaml`, data in memory, bound to 127.0.0.1 only: `npm run test:db`, then `npm test` migrates it and truncates it between tests as before. A full run takes about 6 seconds. Dev and production stay on Neon; the Neon `test` branch is kept, its URL commented out in `.env.local`, as the fallback.
+
+## 2026-12-18 00:06 · "Refund credit" checks the amount on its button
+The spec gives `refundCredit` only a `policyId` and calls it one click. The button shows the amount ("Refund credit $35.00") and sends it along; under the policy lock the server compares it with the refundable credit and refuses with "Policy changed, preview again" if they differ, the same check every other money action makes. With nothing refundable left (a refund already on its way), it refunds nothing and says so. A refund whose Stripe call got no answer stays `pending` with the error in `failure_reason`, which is what the "Stripe said" column shows next to "Retry refund"; Stripe's answer clears it.
+
 ## 2026-12-17 23:40 · A correction points at the transaction it replaces
 The spec has `corrects_transaction_id` but does not say what it holds after a second correction. It holds the transaction that created the coverage being corrected: the first correction of Cyber corrects T2, a second one corrects T3 (the first correction), not T2 again. That matches the money: the second correction reverses T3's charge. The timeline shows it as "corrects CVL-…-T3".
 
