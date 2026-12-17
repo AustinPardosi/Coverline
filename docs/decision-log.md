@@ -2,6 +2,12 @@
 
 Newest at the top. Times are local (WIB, UTC+7). Entries marked "planning" were made on 2026-12-17 while writing the spec, before the 48-hour trial window started; their exact times were not recorded.
 
+## 2026-12-18 02:02 · Email to action runs on a free model by default
+`OPENROUTER_MODEL=liquid/lfm-3-1.7b:free`, one of three free models that list `structured_outputs` (checked 2026-12-18). On the scenario note, a cancellation note and an unrelated note it gave the right action. It takes 2 to 11 seconds against the 10-second limit, so it sometimes shows "AI unavailable, use the form". The other two free models were slower: GLM did not answer in 30 s, and Nemotron took 15 to 18 s. `google/gemini-2.5-flash-lite` answered the same notes correctly in about 2 s, for roughly $0.0001 a call; switching is one env change. The free tier allows 50 requests a day under 10 credits.
+
+## 2026-12-18 02:02 · How a suggestion reaches the dialog, and what is logged
+A usable suggestion redirects to the policy with `?suggestion=<id>`. The page reads it from `ai_suggestions` (this policy, still `suggested`) and opens the matching dialog with the date and reason filled in, the evidence quote shown, and the suggestion's id in a hidden field. Confirming links the transaction: `accepted` as suggested, or `edited` if the broker changed the date or reason. Linking happens after the transaction commits, and a failure there is only logged, because the money has already posted. Log statuses: `failed` (no answer, or a reply that breaks the schema), `rejected` (none or low confidence, or a check failed: the quote is not in the note, there is no date, the date is outside the term, a GL correction, or adding a coverage that is already live), `suggested`, `accepted`, `edited`. The quote check ignores differences in spaces only.
+
 ## 2026-12-18 01:47 · The policyholder sees words, not records
 Coverage is one sentence per coverage that has not been replaced ("Cyber Liability ($1M aggregate) from Feb 22, 2027 to Jan 1, 2028."). A coverage that a cancellation ended on its start date "was cancelled before it started". Payments read "Card payment" or "Bank payment" with plain statuses (Not finished, Processing, Paid, Failed, Canceled) and no PAY- numbers. The policy number stays, because it is printed on every document. Refunds appear on the statement once Stripe confirms them; a separate refund list is left out.
 
