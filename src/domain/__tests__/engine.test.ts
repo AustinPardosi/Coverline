@@ -1,7 +1,7 @@
 // Golden numbers: CLAUDE.md "Golden numbers" and SPEC "Testing". Policy CVL-2027-000001,
 // term 2027-01-01 to 2028-01-01 (365 days). Amounts in cents.
 import { describe, expect, it } from "vitest";
-import { buildStatement, payableNowCents, planAddCoverage, planCancellation, planCorrection, planIssue, planLimitChange, planRefundAllocation, planRemoveCoverage, refundableCreditCents } from "../engine";
+import { buildStatement, payableNowCents, planAddCoverage, planCancellation, planCorrection, planIssue, planLimitChange, planRefundAllocation, planRemoveCoverage, planRenewal, refundableCreditCents } from "../engine";
 import { earnedPremium } from "../earned";
 import { InvalidCoverageError, InvalidDateError, PendingPaymentError, PolicyNotActiveError, SameDateError } from "../errors";
 import { proRata } from "../money";
@@ -404,6 +404,51 @@ describe("planRemoveCoverage: the Cyber add-on taken off from a date", () => {
     );
     book.state.policy.status = "cancelled";
     expect(() => planRemoveCoverage(book.state, { code: "CYBER", effectiveDate: "2027-05-01" })).toThrow(PolicyNotActiveError);
+  });
+});
+
+describe("planRenewal: the next 12-month term, with the coverages in force on the last day, at today's rates", () => {
+  const lines = (plan: Plan) => plan.entries.map((e) => [e.description, e.amountCents]);
+
+  it("the scenario renews into Jan 1 2028 to Jan 1 2029, a 366-day term: GL 365000 and Cyber 182500 for the whole year, 547500", () => {
+    const plan = planRenewal(scenario().state);
+
+    expect(plan).toMatchObject({ termStart: "2028-01-01", termEnd: "2029-01-01", termDays: 366, netCents: 547500, supersedeCoverageIds: [] });
+    expect(lines(plan)).toEqual([
+      ["General Liability premium, Jan 1 2028 to Jan 1 2029 (366 days)", 365000],
+      ["Cyber Liability premium, Jan 1 2028 to Jan 1 2029 (366 days)", 182500],
+    ]);
+    expect(plan.entries[0].calc).toEqual({ annualPremiumCents: 365000, coveredDays: 366, termDays: 366, from: "2028-01-01", to: "2029-01-01" });
+    expect(plan.newCoverages.map((c) => [c.code, c.limitLabel, c.effectiveDate, c.endDate])).toEqual([
+      ["GL", "$1M per occurrence, $2M aggregate", "2028-01-01", "2029-01-01"],
+      ["CYBER", "$1M aggregate", "2028-01-01", "2029-01-01"],
+    ]);
+  });
+
+  it("GL renews at the limits in force on the last day: $2M/$4M from Jul 1 renews at 547500, 730000 with Cyber", () => {
+    const book = scenario();
+    book.post(planLimitChange(book.state, { limit: "2M/4M", effectiveDate: "2027-07-01" }));
+
+    const plan = planRenewal(book.state);
+    expect(lines(plan)).toEqual([
+      ["General Liability premium, $2M per occurrence, $4M aggregate, Jan 1 2028 to Jan 1 2029 (366 days)", 547500],
+      ["Cyber Liability premium, Jan 1 2028 to Jan 1 2029 (366 days)", 182500],
+    ]);
+    expect(plan.netCents).toBe(730000);
+  });
+
+  it("a Cyber removed before the term end is not renewed: GL only, 365000", () => {
+    const book = scenario();
+    book.post(planRemoveCoverage(book.state, { code: "CYBER", effectiveDate: "2027-07-01" }));
+    expect(planRenewal(book.state).newCoverages.map((c) => c.code)).toEqual(["GL"]);
+    expect(planRenewal(book.state).netCents).toBe(365000);
+  });
+
+  it("a leap term renews into a 365-day one; a cancelled policy is not renewed", () => {
+    expect(planRenewal(new Book("2028-01-01").state)).toMatchObject({ termStart: "2029-01-01", termEnd: "2030-01-01", termDays: 365, netCents: 365000 });
+    const book = scenario();
+    book.state.policy.status = "cancelled";
+    expect(() => planRenewal(book.state)).toThrow(new PolicyNotActiveError("A cancelled policy is not renewed."));
   });
 });
 

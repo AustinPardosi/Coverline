@@ -167,6 +167,33 @@ export function planRemoveCoverage(s: PolicyState, input: { code: CoverageCode; 
   return { entries, newCoverages: kept, supersedeCoverageIds: [coverage.id], netCents: sum(entries) };
 }
 
+/** What a coverage costs a year at today's rates, for the limits it has. */
+function annualToday(coverage: Coverage): Cents {
+  if (coverage.code !== "GL") return RATING_V1[coverage.code].annualCents;
+  const option = Object.values(GL_LIMITS).find((o) => o.limitLabel === coverage.limitLabel);
+  if (!option) throw new Error(`No rate for General Liability with ${coverage.limitLabel}`);
+  return option.annualCents;
+}
+
+/**
+ * Renewal: the next 12-month term from this one's end, as a new policy with its own balance. It carries the coverages
+ * in force on the last day (a removed Cyber is not renewed; General Liability keeps the limits it ends with), each
+ * re-rated at today's rates and charged for the whole new term.
+ */
+export function planRenewal(s: PolicyState): Plan & { termStart: IsoDate; termEnd: IsoDate; termDays: number } {
+  if (s.policy.status !== "active") throw new PolicyNotActiveError("A cancelled policy is not renewed.");
+  const start = s.policy.termEnd;
+  const end = termEnd(start);
+  const termDays = daysBetween(start, end);
+  const order: CoverageCode[] = ["GL", "CYBER"];
+  const newCoverages = s.coverages
+    .filter((c) => c.endDate === s.policy.termEnd)
+    .sort((a, b) => order.indexOf(a.code) - order.indexOf(b.code))
+    .map((c) => newCoverage(c.code, annualToday(c), start, end, c.limitLabel));
+  const entries = newCoverages.map((c) => charge(c, termDays, c.limitLabel !== RATING_V1[c.code].limitLabel));
+  return { entries, newCoverages, supersedeCoverageIds: [], netCents: sum(entries), termStart: start, termEnd: end, termDays };
+}
+
 /**
  * Pro-rata cancellation, no penalty. Each live coverage returns charged - earned, where
  * earned = proRata(annual, used days, term days), so charged - returned = earned to the cent.
