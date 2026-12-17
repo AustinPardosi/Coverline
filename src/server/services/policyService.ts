@@ -1,6 +1,6 @@
 import { hash } from "bcryptjs";
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
-import { buildStatement, payableNowCents, planAddCoverage, planCancellation, planCorrection, planIssue, planLimitChange, planRefundAllocation, planRemoveCoverage, planRenewal, refundableCreditCents } from "@/domain/engine";
+import { buildStatement, payableNowCents, planAddCoverage, planCancellation, planCorrection, planIssue, planLimitChange, planRefundAllocation, planReinstatement, planRemoveCoverage, planRenewal, refundableCreditCents } from "@/domain/engine";
 import { AlreadyRenewedError, EmailTakenError, NotFoundError, PolicyChangedError } from "@/domain/errors";
 import { GL_LIMITS, type GlLimit, RATING_V1 } from "@/domain/rating";
 import type { Calc, Cents, CoverageCode, IsoDate, Plan, PolicyState } from "@/domain/types";
@@ -189,6 +189,7 @@ export async function loadState(q: typeof db | Tx, policyId: string) {
   return {
     policyNumber: policy.policyNumber,
     customerId: policy.customerId,
+    cancelEffectiveDate: policy.cancelEffectiveDate,
     customer: { legalName, email, addressLine1, city, state, postalCode }, // the insured, for documents and their emails
     policy: { id: policy.id, status: policy.status, termStart: policy.termStartDate, termEnd: policy.termEndDate, termDays: policy.termDays },
     coverages: coverageRows.map(({ id, code, limitLabel, annualPremiumCents, ratingVersion, effectiveDate, endDate }) => ({
@@ -258,9 +259,10 @@ export type MoneyPreview = ReturnType<typeof preview> & { refundCents?: Cents; r
 
 /** One endorsement: what it is, how to plan it under the lock, and the sentence its PDF says. */
 type Endorsement = {
-  type: "add_coverage" | "correct_effective_date" | "change_limit" | "remove_coverage";
-  effectiveDate: IsoDate;
+  type: "add_coverage" | "correct_effective_date" | "change_limit" | "remove_coverage" | "reinstatement";
+  effectiveDate: IsoDate | ((state: LoadedState) => IsoDate);
   subject?: string;
+  apply?: (tx: Tx) => Promise<unknown>; // a change to the policy row itself, in the same transaction
   plan: (state: LoadedState, tx: Tx) => { plan: Plan; correctsTransactionId?: string } | Promise<{ plan: Plan; correctsTransactionId?: string }>;
   change: (state: LoadedState, plan: Plan) => string;
 };
@@ -274,9 +276,11 @@ async function endorse(policyId: string, request: { reason: string; expectedNetC
     const state = await lockAndLoad(tx, policyId);
     const { plan, correctsTransactionId } = await e.plan(state, tx);
     if (plan.netCents !== request.expectedNetCents) throw new PolicyChangedError();
-    const t = await insertTransaction(tx, state, { type: e.type, effectiveDate: e.effectiveDate, reason: request.reason, actorUserId, input: request, correctsTransactionId });
+    const effectiveDate = typeof e.effectiveDate === "function" ? e.effectiveDate(state) : e.effectiveDate;
+    const t = await insertTransaction(tx, state, { type: e.type, effectiveDate, reason: request.reason, actorUserId, input: request, correctsTransactionId });
     await postPlan(tx, policyId, t.id, plan);
-    const pdf = await renderEndorsement({ head: head(state, t), change: e.change(state, plan), effectiveDate: e.effectiveDate, reason: request.reason, lines: plan.entries, netCents: plan.netCents });
+    await e.apply?.(tx);
+    const pdf = await renderEndorsement({ head: head(state, t), change: e.change(state, plan), effectiveDate, reason: request.reason, lines: plan.entries, netCents: plan.netCents });
     const { emailId } = await fileDocument(tx, state, t, "endorsement", e.subject ?? "Your policy was updated", pdf, deps);
     return { transactionDisplayId: t.displayId, emailId };
   });
@@ -390,6 +394,30 @@ export async function removeCoverage(policyId: string, input: RemoveCoverageInpu
       return kept
         ? `${name} is removed from ${formatDate(input.effectiveDate)}. Its charge is reversed and re-billed for the days it was in force, ${formatDate(kept.effectiveDate)} to ${formatDate(kept.endDate)}.`
         : `${name} is removed before it starts. Its whole charge is taken back.`;
+    },
+  });
+}
+
+/** Preview: the cancellation undone, line by line; nothing written. */
+export async function previewReinstatement(policyId: string) {
+  const state = await loadState(db, policyId);
+  return preview(state, planReinstatement(state));
+}
+
+/**
+ * Reinstate a cancelled policy under its lock, effective on the cancel date: the coverages the cancellation cut come
+ * back for their original dates, the policy is active again, and what was refunded is due again.
+ */
+export async function reinstatePolicy(policyId: string, input: { reason: string; expectedNetCents: Cents }, actorUserId: string, deps: EmailDeps = {}) {
+  return endorse(policyId, input, actorUserId, deps, {
+    type: "reinstatement",
+    effectiveDate: (state) => state.cancelEffectiveDate!,
+    subject: "Your policy was reinstated",
+    plan: (state) => ({ plan: planReinstatement(state) }),
+    apply: (tx) => tx.update(policies).set({ status: "active", cancelEffectiveDate: null }).where(eq(policies.id, policyId)),
+    change: (state, plan) => {
+      const back = plan.newCoverages.map((c) => `${RATING_V1[c.code].name} ${formatDate(c.effectiveDate)} to ${formatDate(c.endDate)}`).join(", ");
+      return `The cancellation effective ${formatDate(state.cancelEffectiveDate!)} is undone and the policy is active again: ${back}. The premium it returned is charged again.`;
     },
   });
 }

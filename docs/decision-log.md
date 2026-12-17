@@ -2,6 +2,14 @@
 
 Newest at the top. Times are local (WIB, UTC+7). Entries marked "planning" were made on 2026-12-17 while writing the spec, before the 48-hour trial window started; their exact times were not recorded.
 
+## 2026-12-18 06:12 · Reinstatement undoes a cancellation by reverse-and-rebill
+A customer who cancelled comes back. The spec had no changes after cancellation, so these choices are ours:
+- **An undo, as if never cancelled.** Each coverage row the cancellation cut (a row with a return premium) has its return premium reversed, its charge reversed, and comes back as a new row for its original dates (read from its charge's `calc`, because the cancellation shortened the row) with the same charge. The old rows are replaced coverages. The net is exactly what the cancellation returned. A row that ended before the cancel date had nothing returned and stays as it is. Corrections, limit changes, removal, renewal and a second cancellation then work unchanged. Golden case: the debrief scenario cancelled Jul 1 and refunded, then reinstated, posts +$1,840.00, −$3,650.00, +$3,650.00, +$920.00, −$1,530.00, +$1,530.00, net +$2,760.00 due; a cancellation on Oct 1 afterwards returns GL −$920.00 and Cyber −$460.00.
+- **A positive reversal.** Reversing a return premium gives a positive `premium_reversal`. CLAUDE.md rule 6 listed reversals as negative because they had only ever reversed charges; a reversal is the mirror of its line, and the ledger already allows it (one reversal per line, no sign check). The other way, charging only the remaining days on new rows, keeps the usual signs but leaves the old rows live with a return premium on them, so every later endorsement and a second cancellation would need special cases.
+- **Any time while cancelled, no lapse, no fee.** The demo dates are in the future, so there is no reinstatement window. A reinstatement with a lapse in coverage is out of scope.
+- **Not while a refund is pending.** The refund's line is not posted yet, so the amount due would jump when it settles. A failed refund is fine: its reversal already put the credit back, and reinstating uses it up.
+- **Effective on the cancel date**, with the endorsement PDF and the email "Your policy was reinstated". The refund is not reversed in Stripe: the customer got that money, so it is due again and paid with the normal Pay buttons.
+
 ## 2026-12-18 05:45 · Renewal: the next term as a new, linked policy
 The spec listed renewals as out of scope; brokers renew every year, so these choices are ours:
 - **A new policy, not a longer one.** Every term is 12 months (money rule 3), so the next term is its own policy (`CVL-2028-…`) with `renewal_of_policy_id` pointing back. Its T1 is a `renewal` transaction; its balance, payments, statement and declarations are its own. One combined balance across policies stays out of scope.

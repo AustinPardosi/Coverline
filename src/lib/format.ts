@@ -10,6 +10,7 @@ export const TRANSACTION_LABEL = {
   change_limit: "Endorsement: change limits",
   remove_coverage: "Endorsement: remove coverage",
   cancellation: "Cancellation",
+  reinstatement: "Reinstatement",
 } as const;
 
 /** A policy transaction as the policyholder reads it (history, "Why this amount?"). */
@@ -21,6 +22,7 @@ export const WHAT_HAPPENED = {
   change_limit: "Your General Liability limits were changed",
   remove_coverage: "Coverage was removed from your policy",
   cancellation: "Your policy was cancelled",
+  reinstatement: "Your policy was reinstated",
 } as const;
 
 /** A document's kind as both broker and policyholder read it. */
@@ -51,7 +53,10 @@ export function formatMoment(at: Date): string {
 /** How a premium line was computed, as the broker reads it. A reversal is −(the charge it takes back); a return premium is −(charged − earned). */
 export function formatFormula(calc: Calc, type?: string): string {
   const earned = `${formatMoney(calc.annualPremiumCents)} × ${calc.coveredDays} ÷ ${calc.termDays}`;
-  if (calc.chargedCents !== undefined) return `−(${formatMoney(calc.chargedCents)} − ${earned})`;
+  if (calc.chargedCents !== undefined) {
+    const returned = `${formatMoney(calc.chargedCents)} − ${earned}`;
+    return type === "premium_reversal" ? returned : `−(${returned})`; // a reinstatement reverses a return premium
+  }
   return type === "premium_reversal" ? `−(${earned})` : earned;
 }
 

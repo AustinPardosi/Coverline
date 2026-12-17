@@ -30,7 +30,7 @@ One name everywhere: **Coverline** (repo `coverline`, Vercel project `coverline`
 | Coverages | `GL` General Liability, `CYBER` Cyber Liability | GL is required, Cyber is an add-on |
 | Policy number | `CVL-<start year>-<6-digit seq>` | CVL-2027-000001 |
 | Policy transaction | `<policy number>-T<seq>` | CVL-2027-000001-T3 |
-| Transaction types | `new_business`, `renewal`, `add_coverage`, `correct_effective_date`, `change_limit`, `remove_coverage`, `cancellation` | UI label: “Endorsement: add coverage” |
+| Transaction types | `new_business`, `renewal`, `add_coverage`, `correct_effective_date`, `change_limit`, `remove_coverage`, `cancellation`, `reinstatement` | UI label: “Endorsement: add coverage” |
 | Ledger line | `L-<6-digit seq>` | L-000012 |
 | Ledger line types | `premium_charge`, `premium_reversal`, `return_premium`, `payment`, `refund`, `refund_reversal` | `refund_reversal` undoes a refund that Stripe later reports failed |
 | Payment | `PAY-<6-digit seq>` | PAY-000004 |
@@ -193,7 +193,7 @@ Eleven tables in Postgres, plus the ai_suggestions table described in AI feature
 create type user_role as enum ('broker','policyholder');
 create type policy_status as enum ('active','cancelled');
 create type coverage_code as enum ('GL','CYBER');
-create type txn_type as enum ('new_business','renewal','add_coverage','correct_effective_date','change_limit','remove_coverage','cancellation');
+create type txn_type as enum ('new_business','renewal','add_coverage','correct_effective_date','change_limit','remove_coverage','cancellation','reinstatement');
 create type ledger_type as enum ('premium_charge','premium_reversal','return_premium','payment','refund','refund_reversal');
 create type payment_status as enum ('open','pending','succeeded','failed','canceled');
 create type payment_method as enum ('card','us_bank_account');
@@ -764,7 +764,7 @@ Seven screens. Broker screens should feel like an internal tool people live in a
 **Broker policy workspace**
 
 - **Header:** policy number, insured, status badge, term, balance as “Amount due $35.00” or “Credit $35.00”, policy premium (the sum of charges, reversals and return premiums; labelled “Earned premium” once cancelled).
-- **Actions:** Add coverage, Correct effective date (Cyber only), Remove Cyber, Change limits (General Liability), Renew (once, while active), Cancel policy, Copy payment link (the policyholder’s policy page), Refund credit (only when there is refundable credit), Cancel pending payment (only while a bank payment is pending), Demo scenarios.
+- **Actions:** Add coverage, Correct effective date (Cyber only), Remove Cyber, Change limits (General Liability), Renew (once, while active), Cancel policy, Reinstate (only while cancelled), Copy payment link (the policyholder’s policy page), Refund credit (only when there is refundable credit), Cancel pending payment (only while a bank payment is pending), Demo scenarios.
 - **Coverages card:** code, limit, annual premium, effective to end date, live or superseded (superseded rows greyed with “replaced by T3”).
 - **Tabs:**
    1. Timeline: T1 to Tn with type, effective date, recorded time, who, net amount, document link.

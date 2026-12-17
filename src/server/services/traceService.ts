@@ -55,6 +55,13 @@ export function traceStatement(ws: PolicyWorkspace, audience: Audience): Trace[]
         break;
       case "premium_reversal":
         if (!c) break;
+        if (c.chargedCents !== undefined) {
+          // A reinstatement reverses a return premium: the unused days' premium is charged again.
+          title = broker ? `${name} return premium reversed` : `${name} returned premium charged again`;
+          sentence = `Reinstating takes back the ${money} returned for ${name}'s unused days from ${formatDate(c.to)}, so it is charged again.`;
+          formula = `${formatFormula(c, line.type)} = ${formatMoney(amount)}`;
+          break;
+        }
         title = broker ? `${name} premium reversed` : `Earlier ${name} charge taken back`;
         sentence = `Takes back the earlier ${name} charge for ${formatDate(c.from)} to ${formatDate(c.to)} (${c.coveredDays} days) in full.`;
         formula = `${formatFormula(c, line.type)} = ${formatMoney(amount)}`;
@@ -133,6 +140,7 @@ export function traceStatement(ws: PolicyWorkspace, audience: Audience): Trace[]
         // A correction's new charge replaces the charge its reversal takes back (same coverage code).
         for (const rev of ws.statement) {
           if (rev.type !== "premium_reversal" || rev.transactionId !== line.transactionId || !rev.reversesEntryId) continue;
+          if (byId.get(rev.reversesEntryId)!.type !== "premium_charge") continue; // a reinstatement also reverses the return premium
           if (coverages.get(rev.coverageId!)?.code !== coverage?.code) continue;
           parts.push(`Replaces ${byId.get(rev.reversesEntryId)!.displayId} (reversed by ${rev.displayId})`);
         }

@@ -43,6 +43,13 @@
       "when": 1797547215289,
       "tag": "0005_renewal",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797548796999,
+      "tag": "0006_reinstatement",
+      "breakpoints": true
     }
   ]
 }

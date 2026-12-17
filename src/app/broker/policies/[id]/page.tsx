@@ -1,4 +1,4 @@
-import { Ban, CalendarClock, CalendarDays, ChevronRight, CircleCheck, CircleMinus, CreditCard, Download, FileBadge, FileText, GitCommitVertical, Plus, Repeat, Scale, ScrollText } from "lucide-react";
+import { Ban, CalendarClock, CalendarDays, ChevronRight, CircleCheck, CircleMinus, CreditCard, Download, FileBadge, FileText, GitCommitVertical, Plus, Repeat, RotateCcw, Scale, ScrollText } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
@@ -23,7 +23,7 @@ import { DEMO_PASSWORD } from "@/lib/demo";
 import { DOCUMENT_KIND, formatDate, formatMoment, formatMoney, stripeDashboardUrl, TRANSACTION_LABEL } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { checkEmails, resendEmail } from "@/server/actions/emailActions";
-import { addCoverage, cancelPolicy, changeLimit, correctEffectiveDate, previewAddCoverage, previewCancellation, previewCorrection, previewLimitChange, previewRemoveCoverage, previewRenewal, removeCoverage, renewPolicy } from "@/server/actions/policyActions";
+import { addCoverage, cancelPolicy, changeLimit, correctEffectiveDate, previewAddCoverage, previewCancellation, previewCorrection, previewLimitChange, previewReinstatement, previewRemoveCoverage, previewRenewal, reinstatePolicy, removeCoverage, renewPolicy } from "@/server/actions/policyActions";
 import { refundCredit, retryRefund } from "@/server/actions/refundActions";
 import { requireRole } from "@/server/auth/guards";
 import { getAi } from "@/server/integrations/openrouter";
@@ -329,6 +329,30 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
                 label={`Refund credit ${formatMoney(ws.refundableCreditCents)}`}
                 pendingLabel="Refunding…"
               />
+            )}
+            {cancelled && policy.cancelEffectiveDate && (
+              <MoneyDialog
+                key="reinstate"
+                trigger={
+                  <>
+                    <RotateCcw />
+                    Reinstate
+                  </>
+                }
+                title="Reinstate the policy"
+                confirmLabel="Confirm and post"
+                preview={previewReinstatement.bind(null, policy.id)}
+                confirm={reinstatePolicy.bind(null, policy.id)}
+              >
+                <p className="text-sm">
+                  Undoes the cancellation effective <strong className="font-semibold">{formatDate(policy.cancelEffectiveDate)}</strong>: the coverages it ended come
+                  back for their original dates, as if the policy was never cancelled. The premium it returned is charged again, so a refund already sent is due
+                  again. Not while a refund is still pending.
+                </p>
+                <Field label="Reason">
+                  <Input name="reason" required placeholder="e.g. Customer reopened the business" />
+                </Field>
+              </MoneyDialog>
             )}
             {!cancelled && (
               <div className="ml-auto">

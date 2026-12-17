@@ -1,7 +1,7 @@
 // Service seam: real Postgres (the Neon test branch), fake Stripe. Expected numbers from SPEC.
 import { hash } from "bcryptjs";
 import { beforeEach, describe, expect, it } from "vitest";
-import { AlreadyRenewedError, EmailTakenError, InvalidCoverageError, InvalidDateError, NotFoundError, PendingPaymentError, PolicyChangedError, PolicyNotActiveError, SameDateError } from "@/domain/errors";
+import { AlreadyRenewedError, EmailTakenError, InvalidCoverageError, InvalidDateError, NotFoundError, PendingPaymentError, PolicyChangedError, PolicyNotActiveError, PolicyNotCancelledError, SameDateError } from "@/domain/errors";
 import { DEMO_PASSWORD } from "@/lib/demo";
 import { db } from "@/server/db/client";
 import { eq } from "drizzle-orm";
@@ -9,7 +9,7 @@ import { ledgerEntries, policies, users } from "@/server/db/schema";
 import { truncateAll } from "@/server/db/truncate";
 import { handleStripeEvent, listIntegrationEvents } from "@/server/services/eventService";
 import { applyPaymentIntent, startBankPayment, startCardPayment } from "@/server/services/paymentService";
-import { addCoverage, cancelPolicy, changeLimit, correctEffectiveDate, getPolicyWorkspace, issuePolicy, listPolicies, previewAddCoverage, previewCancellation, previewCorrection, previewLimitChange, previewRemoveCoverage, previewRenewal, removeCoverage, renewPolicy } from "@/server/services/policyService";
+import { addCoverage, cancelPolicy, changeLimit, correctEffectiveDate, getPolicyWorkspace, issuePolicy, listPolicies, previewAddCoverage, previewCancellation, previewCorrection, previewLimitChange, previewReinstatement, previewRemoveCoverage, previewRenewal, reinstatePolicy, removeCoverage, renewPolicy } from "@/server/services/policyService";
 import { authenticate } from "@/server/services/userService";
 import { resendEmail } from "@/server/services/emailService";
 import { fakeMailer } from "@/server/test/fakeMailer";
@@ -703,6 +703,76 @@ async function holdOpen(work: (tx: Tx) => Promise<unknown>) {
 
 /** True when `p` has not settled after a moment: it is waiting on a lock. */
 const stillWaiting = (p: Promise<unknown>) => Promise.race([p.then(() => false, () => false), new Promise<boolean>((r) => setTimeout(() => r(true), 300))]);
+
+describe("reinstate: the debrief scenario cancelled Jul 1 and refunded $2,760.00", () => {
+  let policyId: string;
+  let stripe: ReturnType<typeof fakeStripe>;
+  const workspace = async () => (await getPolicyWorkspace(policyId))!;
+  const reinstate = (expectedNetCents: number, deps = {}) => reinstatePolicy(policyId, { reason: "Customer reopened the business", expectedNetCents }, brokerId, deps);
+
+  beforeEach(async () => {
+    stripe = fakeStripe();
+    policyId = await debriefScenario(stripe);
+    await cancelPolicy(policyId, { cancelDate: "2027-07-01", reason: "Customer closed the business", expectedNetCents: -276000, expectedRefundCents: 276000 }, brokerId, { stripe });
+  });
+
+  it("Preview reverses each return premium and charge and re-bills the original dates: net +$2,760.00 due, writing nothing", async () => {
+    expect(await previewReinstatement(policyId)).toMatchObject({
+      lines: [
+        { type: "premium_reversal", amountCents: 184000, description: "Reversal of L-000004: General Liability return premium, Jul 1 2027 to Jan 1 2028 (184 unused days)" },
+        { type: "premium_reversal", amountCents: -365000 },
+        { type: "premium_charge", amountCents: 365000, calc: { coveredDays: 365, from: "2027-01-01", to: "2028-01-01" } },
+        { type: "premium_reversal", amountCents: 92000 },
+        { type: "premium_reversal", amountCents: -153000 },
+        { type: "premium_charge", amountCents: 153000, calc: { coveredDays: 306, from: "2027-03-01", to: "2028-01-01" } },
+      ],
+      netCents: 276000,
+      balanceCents: 0,
+      newBalanceCents: 276000,
+    });
+    expect((await workspace()).policy.status).toBe("cancelled");
+  });
+
+  it("Confirm posts T4, makes the policy active with its coverages back to their dates, $2,760.00 due, and emails the endorsement", async () => {
+    const mailer = fakeMailer();
+    await expect(reinstate(275000)).rejects.toThrow(PolicyChangedError);
+
+    expect(await reinstate(276000, { mailer })).toEqual({ transactionDisplayId: "CVL-2027-000001-T4" });
+
+    const ws = await workspace();
+    expect(ws.policy).toMatchObject({ status: "active", cancelEffectiveDate: null });
+    expect(ws.coverages.filter((c) => !c.supersededBy).map((c) => [c.code, c.effectiveDate, c.endDate])).toEqual([
+      ["GL", "2027-01-01", "2028-01-01"],
+      ["CYBER", "2027-03-01", "2028-01-01"],
+    ]);
+    expect(ws.timeline.at(-1)).toMatchObject({ displayId: "CVL-2027-000001-T4", type: "reinstatement", effectiveDate: "2027-07-01", reason: "Customer reopened the business", netCents: 276000 });
+    expect(ws.statement.filter((l) => ["L-000004", "L-000005"].includes(l.displayId)).map((l) => [l.displayId, l.reversedByDisplayId])).toEqual([
+      ["L-000004", "L-000007"],
+      ["L-000005", "L-000010"],
+    ]);
+    expect(ws).toMatchObject({ balanceCents: 276000, premiumCents: 518000 });
+    expect(mailer.sent.at(-1)!.subject).toBe("Your policy was reinstated [CVL-2027-000001-T4]");
+    await expect(reinstate(276000)).rejects.toThrow(new PolicyNotCancelledError("Only a cancelled policy can be reinstated."));
+  });
+
+  it("the trace drawer explains a reversed return premium as the unused days charged again, and the re-billed charge as replacing the old charge only", async () => {
+    await reinstate(276000);
+    const traces = traceStatement(await workspace(), "broker");
+    const reversed = traces.find((t) => t.displayId === "L-000007")!;
+    expect([reversed.title, reversed.sentence, reversed.formula]).toEqual([
+      "General Liability return premium reversed",
+      "Reinstating takes back the $1,840.00 returned for General Liability's unused days from Jul 1, 2027, so it is charged again.",
+      "$3,650.00 − $3,650.00 × 181 ÷ 365 = $1,840.00",
+    ]);
+    expect(traces.find((t) => t.displayId === "L-000009")!.facts.find((f) => f.label === "Linked lines")!.value).toBe("Replaces L-000001 (reversed by L-000008)");
+  });
+
+  it("can be cancelled again later: Oct 1 returns GL -$920.00 and Cyber -$460.00 from the reinstated rows, nothing to refund while $2,760.00 is due", async () => {
+    await reinstate(276000);
+    const again = await previewCancellation(policyId, { cancelDate: "2027-10-01" });
+    expect(again).toMatchObject({ netCents: -138000, refundCents: 0 });
+  });
+});
 
 describe("cancel while money moves: GL only, unpaid", () => {
   let policyId: string;

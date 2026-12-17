@@ -211,6 +211,31 @@ export async function renewPolicy(policyId: string, formData: FormData): Promise
   }
 }
 
+/** Preview the reinstatement: the cancellation undone line by line, nothing written. */
+export async function previewReinstatement(policyId: string): Promise<ActionResult<policyService.MoneyPreview>> {
+  await requireRole("broker");
+  try {
+    return { ok: true, data: await policyService.previewReinstatement(policyId) };
+  } catch (error) {
+    return toFailure(error);
+  }
+}
+
+/** Confirm the reinstatement with the net the broker previewed. */
+export async function reinstatePolicy(policyId: string, formData: FormData): Promise<ActionResult<{ transactionDisplayId: string }>> {
+  const session = await requireRole("broker");
+  const input = Confirmed.safeParse(Object.fromEntries(formData));
+  if (!input.success) return invalid(input.error);
+  try {
+    const data = await policyService.reinstatePolicy(policyId, input.data, session.userId);
+    revalidatePath(`/broker/policies/${policyId}`);
+    revalidatePath("/broker");
+    return { ok: true, data };
+  } catch (error) {
+    return toFailure(error);
+  }
+}
+
 const CancellationInput = z.object({ cancelDate: day("Pick the cancel date.") });
 const ExpectedRefund = z.object({ expectedRefundCents: z.coerce.number().int().min(0) });
 

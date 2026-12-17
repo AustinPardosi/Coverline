@@ -77,6 +77,10 @@ _Avoid_: termination, void
 **Flat cancellation**:
 A cancellation effective on the term start: the whole premium is returned.
 
+**Reinstatement**:
+Undoes a cancellation, effective on its cancel date, as if it never happened: each coverage it ended has its return premium and charge reversed and comes back for its original dates with the same charge. The policy is active again and what was refunded is due again.
+_Avoid_: reactivation, un-cancel
+
 ## Money
 
 **Annual premium**:
