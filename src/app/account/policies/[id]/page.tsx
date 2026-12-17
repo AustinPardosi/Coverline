@@ -21,7 +21,7 @@ export default async function Page({ params }: PageProps<"/account/policies/[id]
       <header className="space-y-1">
         <div className="flex items-center gap-3">
           <h1 className="font-mono text-xl font-semibold">{policy.policyNumber}</h1>
-          <StatusBadge status={policy.status} />
+          <StatusBadge status={policy.status} label={policy.cancelEffectiveDate ? `Cancelled · effective ${formatDate(policy.cancelEffectiveDate)}` : undefined} />
         </div>
         <p className="text-sm text-muted-foreground">
           Covers {formatDate(policy.termStart)} to {formatDate(policy.termEnd)}

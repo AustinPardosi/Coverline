@@ -13,7 +13,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { RATING_V1 } from "@/domain/rating";
 import { DEMO_PASSWORD } from "@/lib/demo";
 import { formatDate, formatMoment, formatMoney } from "@/lib/format";
-import { addCoverage, correctEffectiveDate, previewAddCoverage, previewCorrection } from "@/server/actions/policyActions";
+import { addCoverage, cancelPolicy, correctEffectiveDate, previewAddCoverage, previewCancellation, previewCorrection } from "@/server/actions/policyActions";
 import { refundCredit, retryRefund } from "@/server/actions/refundActions";
 import { requireRole } from "@/server/auth/guards";
 import { getPolicyWorkspace } from "@/server/services/policyService";
@@ -43,14 +43,13 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
         <div className="space-y-1">
           <div className="flex items-center gap-3">
             <h1 className="font-mono text-xl font-semibold">{policy.policyNumber}</h1>
-            <StatusBadge status={policy.status} />
+            <StatusBadge status={policy.status} label={policy.cancelEffectiveDate ? `Cancelled · effective ${formatDate(policy.cancelEffectiveDate)}` : undefined} />
           </div>
           <p>
             {customer.legalName} <span className="text-sm text-muted-foreground">· {customer.displayId}</span>
           </p>
           <p className="text-sm text-muted-foreground">
             Term {formatDate(policy.termStart)} to {formatDate(policy.termEnd)} ({policy.termDays} days)
-            {policy.cancelEffectiveDate && ` · cancelled, effective ${formatDate(policy.cancelEffectiveDate)}`}
           </p>
         </div>
         <dl className="flex gap-8 text-right">
@@ -122,6 +121,31 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
             </label>
           </MoneyDialog>
         )}
+        {!cancelled && (
+          <MoneyDialog
+            trigger="Cancel policy"
+            title="Cancel the policy"
+            confirmLabel="Confirm cancellation"
+            preview={previewCancellation.bind(null, policy.id)}
+            confirm={cancelPolicy.bind(null, policy.id)}
+          >
+            <p className="text-sm">
+              Pro-rata, no penalty: each coverage returns its unused days. The policy is cancelled as soon as you confirm, and any credit left is
+              refunded through Stripe.
+            </p>
+            <label className="block space-y-1 text-sm">
+              <span>Cancel date</span>
+              <Input type="date" name="cancelDate" min={policy.termStart} max={policy.termEnd} required />
+              <span className="block text-xs text-muted-foreground">
+                Inside the term. {formatDate(policy.termStart)} returns everything.
+              </span>
+            </label>
+            <label className="block space-y-1 text-sm">
+              <span>Reason</span>
+              <Input name="reason" placeholder="Customer closed the business" />
+            </label>
+          </MoneyDialog>
+        )}
         {ws.refundableCreditCents > 0 && (
           <ActionButton
             action={refundCredit.bind(null, policy.id, ws.refundableCreditCents)}
@@ -162,6 +186,8 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
                   <TableCell>
                     {c.supersededBy ? (
                       <StatusBadge status="replaced" label={`Replaced by ${c.supersededBy}`} />
+                    ) : cancelled ? (
+                      <StatusBadge status="cancelled" />
                     ) : (
                       <StatusBadge status="live" />
                     )}

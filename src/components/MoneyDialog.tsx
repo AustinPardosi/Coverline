@@ -12,11 +12,11 @@ type Props = {
   confirmLabel: string;
   children: ReactNode; // the form's fields
   preview: (formData: FormData) => Promise<ActionResult<Preview>>;
-  confirm: (formData: FormData) => Promise<ActionResult<unknown>>; // receives expectedNetCents too
+  confirm: (formData: FormData) => Promise<ActionResult<unknown>>; // receives expectedNetCents (and expectedRefundCents) too
 };
 
 /**
- * Every money action: form → Preview (writes nothing) → Confirm with the previewed net.
+ * Every money action: form → Preview (writes nothing) → Confirm with the previewed net (and refund).
  * Editing a field drops the preview, so what is confirmed is always what was shown.
  */
 export function MoneyDialog({ trigger, title, confirmLabel, children, preview, confirm }: Props) {
@@ -43,6 +43,7 @@ export function MoneyDialog({ trigger, title, confirmLabel, children, preview, c
         return;
       }
       data.set("expectedNetCents", String(shown!.netCents));
+      if (shown!.refundCents !== undefined) data.set("expectedRefundCents", String(shown!.refundCents));
       const result = await confirm(data);
       if (result.ok) {
         form.current!.reset();
