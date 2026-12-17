@@ -1,0 +1,47 @@
+<!-- @dsCard height=288 -->
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  html, body { margin: 0; background: var(--paper); }
+  .cover { position: relative; width: 960px; height: 288px; overflow: hidden; background: var(--paper); }
+  .cover svg { position: absolute; left: 0; top: 0; }
+  .b-brand { fill: var(--brand); }
+  .b-ink { fill: var(--ink); }
+  .b-accent { fill: var(--accent); }
+  .blk { rx: var(--radius-md); ry: var(--radius-md); }
+  .term { fill: none; stroke: var(--paper); stroke-width: var(--space-2); stroke-linecap: round; }
+  .cov { fill: none; stroke: var(--accent); stroke-width: var(--space-2); stroke-linecap: round; }
+  .cov-tint { stroke: var(--brand-tint); }
+  .text { position: absolute; left: var(--space-8); bottom: var(--space-8); max-width: 440px; }
+  .name { margin: 0; font-family: var(--font-sans); font-weight: 600; font-size: 80px; line-height: 0.92; letter-spacing: -0.02em; color: var(--ink); }
+  .tag { margin: var(--space-3) 0 0; font-family: var(--font-sans); font-size: 14px; line-height: 20px; color: var(--ink-muted); }
+</style>
+</head>
+<body>
+<div class="cover">
+  <!--
+    blocks: brand 240x320 slab, ink 224x160, accent 224x144 (sides are space-8 multiples, corners radius-md, gaps space-4)
+    arrangement: one tall brand slab bleeding off top, right and bottom, with an ink over accent column beside it
+    pattern: literal motif, the logo's canopy arc over a line, repeated as three policy timelines (term line in paper, coverage arcs in accent and brand-tint); README: "a canopy arc (the cover) over a line (the policy timeline)"
+    scales: strokes space-2, gaps space-4, row pitch 2 x space-8, corners radius-md; arcs share one radius so a shorter coverage reads flatter
+  -->
+  <svg width="960" height="288" viewBox="0 0 960 288" aria-hidden="true">
+    <rect class="b-ink blk" x="496" y="-16" width="224" height="160"/>
+    <rect class="b-accent blk" x="496" y="160" width="224" height="144"/>
+    <rect class="b-brand blk" x="736" y="-16" width="240" height="320"/>
+    <path class="term" d="M768 96H936"/>
+    <path class="cov" d="M768 82A128 128 0 0 1 936 82"/>
+    <path class="term" d="M768 160H936"/>
+    <path class="cov" d="M816 146A128 128 0 0 1 936 146"/>
+    <path class="term" d="M768 224H936"/>
+    <path class="cov cov-tint" d="M800 210A128 128 0 0 1 936 210"/>
+  </svg>
+  <div class="text">
+    <h1 class="name">Coverline</h1>
+    <p class="tag">Policy admin where every dollar traces back to an action.</p>
+  </div>
+</div>
+</body>
+</html>

@@ -1,0 +1,5 @@
+- `coverline-logo.svg`: the lockup for light grounds (`paper`, `surface`). Arc in marigold `#e8a33d` (`accent`), line and wordmark in `#16201f` (`ink`). Header of every page and the PDF letterhead.
+- `coverline-logo-reverse.svg`: the lockup for dark grounds (`ink`, `brand`). Arc in marigold `#e8a33d`, line and wordmark in `#f5f2ea` (`paper`). Login screen panel, email header on a dark band.
+- `coverline-mark.svg`: the mark alone for light grounds, same inks as the lockup. Use where the lockup does not fit, such as a collapsed sidebar.
+- `coverline-icon.svg`: the app icon and favicon. Teal `#155a52` (`brand`) rounded square, white line, marigold arc. Works on any ground, down to 16px.
+- The wordmark is IBM Plex Sans SemiBold, outlined, so it renders the same without the font.

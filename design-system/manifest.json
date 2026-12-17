@@ -1,0 +1,76 @@
+{
+  "manifestVersion": 3,
+  "name": "Coverline",
+  "namespace": "Coverline",
+  "files": [
+    "assets/Logos/README.md",
+    "fonts/IBMPlexMono-Medium.woff2",
+    "fonts/IBMPlexMono-Regular.woff2",
+    "fonts/IBMPlexSans-Medium.woff2",
+    "fonts/IBMPlexSans-Regular.woff2",
+    "fonts/IBMPlexSans-SemiBold.woff2",
+    "fonts/OFL.txt",
+    "tokens.css"
+  ],
+  "libraries": [],
+  "components": [],
+  "assetGroups": [
+    {
+      "name": "Logos",
+      "tile": "l",
+      "order": [
+        "coverline-logo.svg",
+        "coverline-logo-reverse.svg",
+        "coverline-mark.svg",
+        "coverline-icon.svg"
+      ],
+      "files": [
+        {
+          "path": "assets/Logos/coverline-logo.svg",
+          "id": "3bf9af25cc021134acaf20d19102d7ea"
+        },
+        {
+          "path": "assets/Logos/coverline-logo-reverse.svg",
+          "id": "09134b6167e73b13784ec0cf96b67bc0"
+        },
+        {
+          "path": "assets/Logos/coverline-mark.svg",
+          "id": "14767151264ccde05f948c383a7674bc"
+        },
+        {
+          "path": "assets/Logos/coverline-icon.svg",
+          "id": "e274c50d9ea0c90357649f221faea1e6"
+        }
+      ]
+    }
+  ],
+  "storage": {
+    "files": {
+      "assets/Logos/coverline-icon.svg": {
+        "store": "blob",
+        "id": "e274c50d9ea0c90357649f221faea1e6",
+        "bytes": 488,
+        "type": "image/svg+xml"
+      },
+      "assets/Logos/coverline-logo-reverse.svg": {
+        "store": "blob",
+        "id": "09134b6167e73b13784ec0cf96b67bc0",
+        "bytes": 7785,
+        "type": "image/svg+xml"
+      },
+      "assets/Logos/coverline-logo.svg": {
+        "store": "blob",
+        "id": "3bf9af25cc021134acaf20d19102d7ea",
+        "bytes": 7785,
+        "type": "image/svg+xml"
+      },
+      "assets/Logos/coverline-mark.svg": {
+        "store": "blob",
+        "id": "14767151264ccde05f948c383a7674bc",
+        "bytes": 419,
+        "type": "image/svg+xml"
+      }
+    },
+    "blobBytesUsed": 16477
+  }
+}

@@ -1,0 +1,124 @@
+/* Coverline — generated from tokens.json */
+:root, [data-theme="light"] {
+  --paper: #f5f2ea; /* Page ground behind every screen. Warm off-white, like ledger paper. */
+  --surface: #ffffff; /* Cards, tables, dialogs and the trace drawer. Sits on paper. */
+  --brand-tint: #dfece7; /* Selected table row, the active nav item, the 'new line' highlight in a money preview. Ground only, never text. */
+  --line: #dcd6c9; /* Hairlines: table row rules, card borders, dividers. Decorative only, never the only edge of a control. */
+  --line-strong: #7d837e; /* Borders of inputs, selects and checkboxes, and the struck-through rule on reversed ledger lines. At least 3:1 on paper, surface and brand-tint. */
+  --ink: #16201f; /* All primary text and amounts on paper, surface and brand-tint. Also the line of the logo mark. */
+  --ink-muted: #5b6461; /* Secondary text on paper, surface and brand-tint: labels, table headers, recorded dates, help text. 5:1 or better on all three. */
+  --brand: #155a52; /* Coverline teal. Primary buttons, links, the focus ring, the app icon ground. Text in brand on paper, surface and brand-tint passes 6.6:1. */
+  --on-brand: #ffffff; /* Text and icons on a brand fill (primary button label). 8:1. */
+  --accent: #e8a33d; /* Marigold. The arc of the logo, coverage bars on the policy timeline, the 'today' marker. A fill only: never text on paper or surface (1.9:1). */
+  --on-accent: #16201f; /* Text on an accent fill, such as a date label inside a coverage bar. 7.7:1. */
+  --status-due: #8f5208; /* Amount due: the balance word and badge text when the customer owes money. On paper, surface and brand-tint. */
+  --status-credit: #1f5b9e; /* Credit: the balance word and badge text when Coverline owes the customer. Blue so it never reads as due or failed. */
+  --status-paid: var(--brand); /* Paid, succeeded, active. Teal leans blue, so it stays apart from status-failed for red-green colour blindness. Always with a word. */
+  --status-failed: #b3261e; /* Failed payment, failed refund, failed email. Badge text and error messages on paper and surface. */
+  --status-pending: var(--ink-muted); /* Pending payment, pending refund, queued email. Always paired with the word Pending. */
+  --shadow-overlay: 0 12px 32px rgba(22, 32, 31, 0.16), 0 2px 6px rgba(22, 32, 31, 0.08); /* The trace drawer, dialogs and dropdown menus. Nothing else casts a shadow: cards use a line border. */
+}
+:root {
+  --space-1: 4px; /* Gap between a badge's dot and word, icon to label. */
+  --space-2: 8px; /* Table cell vertical padding, gap between buttons. */
+  --space-3: 12px; /* Table cell horizontal padding, input padding. */
+  --space-4: 16px; /* Card padding, gap between form fields. */
+  --space-6: 24px; /* Gap between sections on a page, drawer padding. */
+  --space-8: 32px; /* Page gutters on desktop, top of a page to its title. */
+  --radius-sm: 4px; /* Inputs, selects, checkboxes, small table buttons. */
+  --radius-md: 6px; /* Buttons, cards, dialogs, the trace drawer's inner panels. */
+  --radius-full: 999px; /* Status badges only. */
+  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --text-display: 600 28px/34px var(--font-sans); /* One per page: the insured's name or the page title. */
+  --text-heading: 600 18px/26px var(--font-sans); /* Section titles: Coverages, Statement, Activity. */
+  --text-body: 400 14px/20px var(--font-sans); /* Default for UI text, table cells, sentences on the policyholder pages. */
+  --text-label: 500 12px/16px var(--font-sans); /* Field labels, table headers, badge words. Sentence case, never all caps. */
+  --text-amount-lg: 500 28px/34px var(--font-mono); /* The balance headline: Amount due or Credit on the policy and account pages. */
+  --text-money: 500 14px/20px var(--font-mono); /* Every amount in a table, preview or statement. Right-aligned, two decimals, sign on ledger lines. */
+  --text-id: 400 12px/16px var(--font-mono); /* Display IDs: policy, transaction, ledger line, payment, refund, document. */
+}
+.display {
+  font-family: var(--font-sans);
+  font-size: 28px;
+  line-height: 34px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.heading {
+  font-family: var(--font-sans);
+  font-size: 18px;
+  line-height: 26px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.body {
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.label {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+.amount-lg {
+  font-family: var(--font-mono);
+  font-size: 28px;
+  line-height: 34px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+.money {
+  font-family: var(--font-mono);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+.id {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  src: url("fonts/IBMPlexSans-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  src: url("fonts/IBMPlexSans-Medium.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  src: url("fonts/IBMPlexSans-SemiBold.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  src: url("fonts/IBMPlexMono-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  src: url("fonts/IBMPlexMono-Medium.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
