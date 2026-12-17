@@ -1,9 +1,9 @@
 // Golden numbers: CLAUDE.md "Golden numbers" and SPEC "Testing". Policy CVL-2027-000001,
 // term 2027-01-01 to 2028-01-01 (365 days). Amounts in cents.
 import { describe, expect, it } from "vitest";
-import { buildStatement, payableNowCents, planAddCoverage, planCancellation, planCorrection, planIssue, planLimitChange, planRefundAllocation, planRemoveCoverage, planRenewal, refundableCreditCents } from "../engine";
+import { buildStatement, payableNowCents, planAddCoverage, planCancellation, planCorrection, planIssue, planLimitChange, planRefundAllocation, planReinstatement, planRemoveCoverage, planRenewal, refundableCreditCents } from "../engine";
 import { earnedPremium } from "../earned";
-import { InvalidCoverageError, InvalidDateError, PendingPaymentError, PolicyNotActiveError, SameDateError } from "../errors";
+import { InvalidCoverageError, InvalidDateError, PendingPaymentError, PolicyNotActiveError, PolicyNotCancelledError, SameDateError } from "../errors";
 import { proRata } from "../money";
 import type { Cents, CoverageCode, PaymentStatus, Plan, PolicyState, RefundStatus } from "../types";
 
@@ -771,5 +771,107 @@ describe("earnedPremium: policy premium, earned and unearned as of a date", () =
         expect(earnedPremium(book.state, asOf).unearnedCents, asOf).toBe(returned);
       }
     }
+  });
+});
+
+describe("planReinstatement: a cancelled policy comes back as if it was never cancelled", () => {
+  const amounts = (plan: Plan) => plan.entries.map((e) => [e.type, e.amountCents]);
+
+  /** Cancel the way the service does: post the returns, end each row on the cancel date (never before its start), refund the credit. */
+  function cancel(book: Book, cancelDate: string) {
+    const plan = planCancellation(book.state, { cancelDate });
+    book.post(plan);
+    book.state.policy.status = "cancelled";
+    for (const c of book.state.coverages) c.endDate = [c.endDate, [c.effectiveDate, cancelDate].sort()[1]].sort()[0];
+    if (plan.refundCents > 0) book.refund(plan.refundCents, "succeeded");
+    return plan;
+  }
+
+  it("after cancel Jul 1 and its refund: each row's return premium (+) and charge (-) reversed and the row re-billed for its original dates, net +276000", () => {
+    const book = scenario();
+    const [gl, cyber] = [book.coverage("GL"), book.coverage("CYBER")];
+    cancel(book, "2027-07-01");
+    const plan = planReinstatement(book.state);
+
+    expect(amounts(plan)).toEqual([
+      ["premium_reversal", 184000],
+      ["premium_reversal", -365000],
+      ["premium_charge", 365000],
+      ["premium_reversal", 92000],
+      ["premium_reversal", -153000],
+      ["premium_charge", 153000],
+    ]);
+    expect(plan.netCents).toBe(276000);
+    expect(plan.entries[0]).toMatchObject({
+      reversesEntryId: "L-000005",
+      coverageRef: gl.id,
+      description: "Reversal of L-000005: General Liability return premium, Jul 1 2027 to Jan 1 2028 (184 unused days)",
+    });
+    expect(plan.entries[5]).toMatchObject({
+      coverageRef: plan.newCoverages[1].ref,
+      calc: { annualPremiumCents: 182500, coveredDays: 306, termDays: 365, from: "2027-03-01", to: "2028-01-01" },
+      description: "Cyber Liability premium, Mar 1 2027 to Jan 1 2028 (306 days)",
+    });
+    expect(plan.supersedeCoverageIds).toEqual([gl.id, cyber.id]);
+    expect(plan.newCoverages.map((c) => [c.code, c.effectiveDate, c.endDate, c.annualPremiumCents])).toEqual([
+      ["GL", "2027-01-01", "2028-01-01", 365000],
+      ["CYBER", "2027-03-01", "2028-01-01", 182500],
+    ]);
+
+    book.post(plan);
+    book.state.policy.status = "active";
+    expect(book.balance).toBe(276000); // the refund comes back as amount due
+    expect(earnedPremium(book.state, "2027-10-01")).toMatchObject({ premiumCents: 518000, earnedCents: 273000 + 107000 }); // as if never cancelled: GL 273 days, Cyber 214 days by Oct 1
+  });
+
+  it("a later cancellation returns only from the reinstated rows: cancel Oct 1 gives GL -92000, Cyber -46000", () => {
+    const book = scenario();
+    cancel(book, "2027-07-01");
+    book.post(planReinstatement(book.state));
+    book.state.policy.status = "active";
+    book.pay();
+
+    expect(amounts(planCancellation(book.state, { cancelDate: "2027-10-01" }))).toEqual([
+      ["return_premium", -92000],
+      ["return_premium", -46000],
+    ]);
+  });
+
+  it("a flat cancellation of GL only: +365000, -365000, +365000, net +365000", () => {
+    const book = new Book();
+    book.pay();
+    cancel(book, "2027-01-01");
+
+    const plan = planReinstatement(book.state);
+    expect(amounts(plan)).toEqual([
+      ["premium_reversal", 365000],
+      ["premium_reversal", -365000],
+      ["premium_charge", 365000],
+    ]);
+    expect(plan.newCoverages.map((c) => [c.effectiveDate, c.endDate])).toEqual([["2027-01-01", "2028-01-01"]]);
+  });
+
+  it("brings back both General Liability stretches after a limit change, and leaves a Cyber that was removed before the cancellation ended", () => {
+    const book = scenario();
+    book.post(planLimitChange(book.state, { limit: "2M/4M", effectiveDate: "2027-07-01" }));
+    book.post(planRemoveCoverage(book.state, { code: "CYBER", effectiveDate: "2027-04-01" })); // Cyber Mar 1 to Apr 1, ended before the cancel date
+    cancel(book, "2027-05-01");
+
+    const plan = planReinstatement(book.state);
+    expect(plan.newCoverages.map((c) => [c.code, c.limitLabel, c.effectiveDate, c.endDate])).toEqual([
+      ["GL", "$1M per occurrence, $2M aggregate", "2027-01-01", "2027-07-01"],
+      ["GL", "$2M per occurrence, $4M aggregate", "2027-07-01", "2028-01-01"],
+    ]);
+    expect(plan.netCents).toBe(61000 + 276000); // what the cancellation returned: $1M May 1 to Jul 1 (61 days) and the whole $2M stretch
+  });
+
+  it("refuses a policy that is not cancelled, and one with a refund still pending", () => {
+    const book = scenario();
+    expect(() => planReinstatement(book.state)).toThrow(new PolicyNotCancelledError("Only a cancelled policy can be reinstated."));
+
+    book.post(planCancellation(book.state, { cancelDate: "2027-07-01" }));
+    book.state.policy.status = "cancelled";
+    book.refund(276000, "pending");
+    expect(() => planReinstatement(book.state)).toThrow(new PendingPaymentError("Wait for the pending refund to settle before reinstating."));
   });
 });

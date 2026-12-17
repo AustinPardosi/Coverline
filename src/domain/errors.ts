@@ -10,6 +10,10 @@ export class SameDateError extends DomainError {
 export class PolicyNotActiveError extends DomainError {
   name = "PolicyNotActiveError";
 }
+/** Only a cancelled policy can be reinstated. */
+export class PolicyNotCancelledError extends DomainError {
+  name = "PolicyNotCancelledError";
+}
 export class PendingPaymentError extends DomainError {
   name = "PendingPaymentError";
 }

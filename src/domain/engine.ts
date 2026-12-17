@@ -1,7 +1,7 @@
 // The policy engine: pure functions from policy state to a plan. No database, network, clock or env.
 // Preview and Confirm call the same function, so the broker sees exactly what will post.
 import { daysBetween, formatDay, termEnd } from "./dates";
-import { InvalidCoverageError, InvalidDateError, PendingPaymentError, PolicyNotActiveError, SameDateError } from "./errors";
+import { InvalidCoverageError, InvalidDateError, PendingPaymentError, PolicyNotActiveError, PolicyNotCancelledError, SameDateError } from "./errors";
 import { proRata } from "./money";
 import { GL_LIMITS, type GlLimit, RATING_V1, RATING_VERSION } from "./rating";
 import type { Coverage, CoverageCode, Cents, IsoDate, LedgerEntry, NewCoverage, Payment, Plan, PlannedEntry, PolicyState, Refund, StatementRow } from "./types";
@@ -67,7 +67,7 @@ function charge(coverage: NewCoverage, termDays: number, withLimit = false): Pla
   };
 }
 
-/** Takes a coverage row's one charge back in full, with the same calc. */
+/** Takes a line back in full with the same calc: a coverage row's one charge, or (reinstating) its return premium. */
 function reversalOf(old: ReturnType<typeof chargeOf>, coverageId: string): PlannedEntry {
   return {
     type: "premium_reversal",
@@ -226,6 +226,33 @@ export function planCancellation(s: PolicyState, input: { cancelDate: IsoDate })
   const netCents = sum(entries);
   const refundCents = refundable(sum(s.entries) + netCents, s.refunds);
   return { entries, newCoverages: [], supersedeCoverageIds: [], netCents, refundCents };
+}
+
+/**
+ * Reinstatement undoes the cancellation by reverse-and-rebill, like every endorsement. Each row the cancellation cut (a
+ * row with a return premium) has that return premium reversed (a positive line) and its charge reversed, and comes back
+ * as a new row with the same charge for its original dates, read from the charge's calc (the cancellation shortened the
+ * row itself). Rows that ended before the cancel date had nothing returned and stay as they are. The net is exactly what
+ * the cancellation returned, and the policy is as if it had never been cancelled.
+ */
+export function planReinstatement(s: PolicyState): Plan {
+  if (s.policy.status !== "cancelled") throw new PolicyNotCancelledError("Only a cancelled policy can be reinstated.");
+  if (s.refunds.some((r) => r.status === "pending")) throw new PendingPaymentError("Wait for the pending refund to settle before reinstating.");
+
+  const newCoverages: NewCoverage[] = [];
+  const supersedeCoverageIds: string[] = [];
+  const entries = s.coverages.flatMap((coverage): PlannedEntry[] => {
+    const returned = s.entries.find((e) => e.type === "return_premium" && e.coverageId === coverage.id);
+    if (!returned?.calc) return [];
+    const original = chargeOf(s, coverage);
+    const back = newCoverage(coverage.code, coverage.annualPremiumCents, original.calc.from, original.calc.to, coverage.limitLabel);
+    newCoverages.push(back);
+    supersedeCoverageIds.push(coverage.id);
+    const { amountCents, effectiveDate, calc, description } = original;
+    const rebill: PlannedEntry = { type: "premium_charge", amountCents, effectiveDate, coverageRef: back.ref, calc, description };
+    return [reversalOf({ ...returned, calc: returned.calc }, coverage.id), reversalOf(original, coverage.id), rebill];
+  });
+  return { entries, newCoverages, supersedeCoverageIds, netCents: sum(entries) };
 }
 
 /** Amount due minus payments still pending, so nobody pays twice. Never below 0. */
