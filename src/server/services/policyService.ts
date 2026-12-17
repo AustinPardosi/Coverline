@@ -7,7 +7,7 @@ import type { Calc, Cents, CoverageCode, IsoDate, Plan, PolicyState } from "@/do
 import { DEMO_PASSWORD } from "@/lib/demo";
 import { formatDate } from "@/lib/format";
 import { db } from "@/server/db/client";
-import { coverages, customers, documents, emailMessages, ledgerEntries, payments, policies, policyTransactions, refunds, users } from "@/server/db/schema";
+import { aiSuggestions, coverages, customers, documents, emailMessages, ledgerEntries, payments, policies, policyTransactions, refunds, users } from "@/server/db/schema";
 import { getStripe, type StripeCustomers, type StripeGateway } from "@/server/integrations/stripe";
 import { renderCancellationNotice } from "@/pdf/CancellationNotice";
 import { renderDeclarations } from "@/pdf/Declarations";
@@ -380,7 +380,7 @@ export async function getPolicyWorkspace(policyId: string) {
     .where(eq(policies.id, policyId));
   if (!row) return null;
 
-  const [transactions, coverageRows, lines, paymentRows, refundRows, documentRows] = await Promise.all([
+  const [transactions, coverageRows, lines, paymentRows, refundRows, documentRows, aiLinked] = await Promise.all([
     db
       .select({ transaction: policyTransactions, actorName: users.name })
       .from(policyTransactions)
@@ -402,7 +402,9 @@ export async function getPolicyWorkspace(policyId: string) {
       .leftJoin(emailMessages, eq(emailMessages.documentId, documents.id))
       .where(eq(documents.policyId, policyId))
       .orderBy(asc(documents.createdAt), asc(documents.displayId)),
+    db.select({ transactionId: aiSuggestions.transactionId }).from(aiSuggestions).where(eq(aiSuggestions.policyId, policyId)),
   ]);
+  const aiConfirmed = new Set(aiLinked.map((s) => s.transactionId).filter(Boolean));
   const txn = new Map(transactions.map(({ transaction }) => [transaction.id, transaction]));
   const { policy, customer } = row;
 
@@ -449,6 +451,7 @@ export async function getPolicyWorkspace(policyId: string) {
       reason: t.reason,
       correctsDisplayId: t.correctsTransactionId ? txn.get(t.correctsTransactionId)!.displayId : null,
       actorName,
+      aiSuggested: aiConfirmed.has(t.id), // "AI suggested, broker confirmed"
       netCents: sum(lines.filter((l) => l.transactionId === t.id && PREMIUM_TYPES.has(l.type))), // what the broker previewed; a cancellation's refund line links to it too
     })),
     documents: documentRows.map((d) => ({ ...d, transactionDisplayId: txn.get(d.transactionId)!.displayId })),

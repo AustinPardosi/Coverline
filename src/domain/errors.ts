@@ -61,3 +61,10 @@ export class StripeUnavailableError extends DomainError {
     super(message);
   }
 }
+/** OpenRouter is not configured, did not answer in time, or answered something unusable. Everything still works by hand. */
+export class AiUnavailableError extends DomainError {
+  name = "AiUnavailableError";
+  constructor() {
+    super("AI unavailable, use the form.");
+  }
+}
