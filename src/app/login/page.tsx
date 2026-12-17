@@ -1,7 +1,7 @@
 import { FileCheck2, Receipt, ShieldCheck } from "lucide-react";
 import type { Metadata } from "next";
 import { Logo } from "@/components/Logo";
-import { DEMO_PASSWORD } from "@/lib/demo";
+import { DEMO_BROKER_EMAIL, DEMO_PASSWORD, DEMO_POLICYHOLDER_EMAIL } from "@/lib/demo";
 import { LoginForm } from "./login-form";
 
 export const metadata: Metadata = { title: "Sign in · Coverline" };
@@ -14,7 +14,7 @@ const POINTS = [
 
 // The correction from the demo policy, drawn as the money preview draws it.
 const SAMPLE = [
-  { text: "Reversal: Cyber from Mar 1, 2027", calc: "$1,825.00 × 306 ÷ 365", amount: "−1,530.00" },
+  { text: "Reversal: Cyber from Mar 1, 2027", calc: "−($1,825.00 × 306 ÷ 365)", amount: "−1,530.00" },
   { text: "Cyber from Feb 22, 2027", calc: "$1,825.00 × 313 ÷ 365", amount: "+1,565.00" },
 ];
 
@@ -72,9 +72,15 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
             <p className="text-sm text-ink-muted">Policy administration for Startup Liability.</p>
           </div>
           <LoginForm next={typeof next === "string" ? next : undefined} />
-          <p className="text-xs text-ink-muted">
-            Both demo roles use the password <span className="font-mono text-ink">{DEMO_PASSWORD}</span>.
-          </p>
+          <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-md border border-line bg-surface px-3 py-2.5 text-xs">
+            <dt className="col-span-2 mb-0.5 text-label text-ink-muted">Demo accounts</dt>
+            <dt className="text-ink-muted">Broker</dt>
+            <dd className="font-mono select-all">{DEMO_BROKER_EMAIL}</dd>
+            <dt className="text-ink-muted">Policyholder</dt>
+            <dd className="font-mono select-all">{DEMO_POLICYHOLDER_EMAIL}</dd>
+            <dt className="text-ink-muted">Password</dt>
+            <dd className="font-mono select-all">{DEMO_PASSWORD}</dd>
+          </dl>
         </div>
       </section>
     </main>

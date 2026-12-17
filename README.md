@@ -464,7 +464,7 @@ Rules that matter are enforced as low in the stack as possible, so a bug in one 
 
 ```text
 src/domain/__tests__        72 tests   engine + money + earned premium: every golden number, exact to the cent
-src/lib/__tests__           15 tests   formatting (cents, signs, UTC dates, Stripe dashboard links)
+src/lib/__tests__           16 tests   formatting (cents, signs, UTC dates, Stripe dashboard links)
 src/server/**/__tests__    133 tests   services on a real Postgres 18 (Docker); Stripe, Mailtrap and OpenRouter faked at the boundary
 ```
 
