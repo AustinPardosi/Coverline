@@ -2,6 +2,12 @@
 
 Newest at the top. Times are local (WIB, UTC+7). Entries marked "planning" were made on 2026-12-17 while writing the spec, before the 48-hour trial window started; their exact times were not recorded.
 
+## 2026-12-17 22:44 · A bank payment Stripe never answered stays open
+A card session nobody saw only expires, so a failed create cancels its card payment. A confirmed bank PaymentIntent can still collect money even if its answer was lost, so the bank payment row stays `open` and its webhook finds it by metadata. The policyholder is told it may show up shortly; paying again meanwhile can only overpay, which becomes a credit.
+
+## 2026-12-17 22:44 · A second call on the same Stripe object is logged under its idempotency key
+Outbound log rows are unique per external ID. A create call logs under the object ID it returned; a later call on that same object (cancelling a pending PaymentIntent) logs under its own idempotency key, with the object ID in the payload, so it gets its own row instead of updating the create's.
+
 ## 2026-12-17 22:13 · The Checkout Session carries `metadata.payment_id` too
 The spec names `payment_intent_data.metadata.payment_id`. The session itself also gets `metadata.payment_id`, so a `checkout.session.*` event that beats our save of the session ID still finds its payment, the same rule as every other Stripe object.
 
