@@ -43,7 +43,8 @@ npm run dev          # next dev
 npm run build        # next build
 npm run typecheck    # next typegen && tsc --noEmit (typegen writes PageProps / LayoutProps)
 npm run lint         # eslint . (Next 16 removed next lint)
-npm test             # vitest run: unit tests, plus service tests on the Neon `test` branch when TEST_DATABASE_URL is set
+npm test             # vitest run: unit tests, plus service tests on the local Docker Postgres when TEST_DATABASE_URL is set
+npm run test:db      # docker compose up -d --wait test-db: Postgres 18 in memory on 127.0.0.1:54329, for the service tests only
 npm run test:watch
 npm run db:generate  # drizzle-kit generate
 npm run db:migrate   # apply migrations (drizzle.config.ts: process.loadEnvFile('.env.local'), DATABASE_URL_UNPOOLED)

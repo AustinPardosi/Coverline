@@ -17,7 +17,7 @@ export default defineConfig({
               test: {
                 name: "services",
                 include: ["src/server/**/*.test.ts"],
-                // The services read DATABASE_URL; point it at the Neon test branch. No real sandbox keys.
+                // The services read DATABASE_URL; point it at the test database. No real sandbox keys.
                 env: { DATABASE_URL: testDatabaseUrl, STRIPE_SECRET_KEY: "", MAILTRAP_API_TOKEN: "" },
                 globalSetup: ["src/server/test/globalSetup.ts"],
                 setupFiles: ["src/server/test/setup.ts"],

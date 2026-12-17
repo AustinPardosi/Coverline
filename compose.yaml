@@ -1,0 +1,17 @@
+# Postgres for the service tests only; dev and production stay on Neon. Start it with `npm run test:db`.
+# Data lives in memory: `npm test` migrates it and truncates it between tests. Same major version as Neon.
+services:
+  test-db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: coverline
+      POSTGRES_PASSWORD: coverline
+      POSTGRES_DB: coverline_test
+    ports:
+      - "127.0.0.1:54329:5432"
+    tmpfs:
+      - /var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U coverline -d coverline_test"]
+      interval: 1s
+      retries: 30
