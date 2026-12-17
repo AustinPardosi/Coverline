@@ -24,6 +24,7 @@ export function PolicyTimeline({ timeline }: { timeline: PolicyWorkspace["timeli
             <TableCell>
               {TRANSACTION_LABEL[t.type]}
               {t.correctsDisplayId && <span className="text-xs text-muted-foreground"> · corrects {t.correctsDisplayId}</span>}
+              {t.aiSuggested && <div className="text-xs text-muted-foreground">AI suggested, broker confirmed</div>}
               {t.reason && <div className="text-xs whitespace-normal text-muted-foreground">{t.reason}</div>}
             </TableCell>
             <TableCell>{formatDate(t.effectiveDate)}</TableCell>

@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { ActionButton } from "@/components/ActionButton";
 import { CancelPendingPaymentButton } from "@/components/CancelPendingPaymentButton";
+import { EmailToAction } from "@/components/EmailToAction";
 import { Money } from "@/components/Money";
 import { MoneyDialog } from "@/components/MoneyDialog";
 import { PolicyTimeline } from "@/components/PolicyTimeline";
@@ -17,18 +18,35 @@ import { checkEmails, resendEmail } from "@/server/actions/emailActions";
 import { addCoverage, cancelPolicy, correctEffectiveDate, previewAddCoverage, previewCancellation, previewCorrection } from "@/server/actions/policyActions";
 import { refundCredit, retryRefund } from "@/server/actions/refundActions";
 import { requireRole } from "@/server/auth/guards";
+import { getAi } from "@/server/integrations/openrouter";
+import { getOpenSuggestion, type Suggestion } from "@/server/services/aiService";
 import { getPolicyWorkspace } from "@/server/services/policyService";
 import { traceStatement } from "@/server/services/traceService";
 
+/** Inside a dialog an AI suggestion opened: what it relied on, and its id so confirming links the transaction. */
+function FromAi({ suggestion }: { suggestion: Suggestion }) {
+  return (
+    <>
+      <input type="hidden" name="aiSuggestionId" value={suggestion.id} />
+      <p className="rounded-md bg-muted px-3 py-2 text-sm">
+        AI filled this in from the note: “{suggestion.evidenceQuote}” ({suggestion.confidence} confidence). Check the fields, then Preview.
+      </p>
+    </>
+  );
+}
 
 export default async function PolicyWorkspacePage({ params, searchParams }: PageProps<"/broker/policies/[id]">) {
   await requireRole("broker");
-  const [{ id }, { issued }] = await Promise.all([params, searchParams]);
+  const [{ id }, { issued, suggestion: suggestionId }] = await Promise.all([params, searchParams]);
   const ws = await getPolicyWorkspace(id);
   if (!ws) notFound();
   const { policy, customer } = ws;
   const cancelled = policy.status === "cancelled";
   const liveCyber = ws.coverages.find((c) => c.code === "CYBER" && !c.supersededBy);
+  const aiOn = !cancelled && getAi() !== null; // no OpenRouter key: no Email to action
+  const suggestion = aiOn && typeof suggestionId === "string" ? await getOpenSuggestion(suggestionId, policy.id) : null;
+  const suggested = (action: Suggestion["action"]) => (suggestion?.action === action ? suggestion : null);
+  const [add, correct, cancel] = [suggested("add_coverage"), suggested("correct_effective_date"), suggested("cancel_policy")];
 
   return (
     <div className="space-y-6">
@@ -74,12 +92,15 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
       <div className="flex flex-wrap gap-2">
         {!cancelled && !liveCyber && (
           <MoneyDialog
+            key={add?.id ?? "add"}
+            defaultOpen={Boolean(add)}
             trigger="Add coverage"
             title="Add coverage"
             confirmLabel="Confirm and post"
             preview={previewAddCoverage.bind(null, policy.id)}
             confirm={addCoverage.bind(null, policy.id)}
           >
+            {add && <FromAi suggestion={add} />}
             <label className="block space-y-1 text-sm">
               <span>Coverage</span>
               <select name="code" className="h-9 w-full rounded-md border bg-background px-2">
@@ -90,19 +111,21 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
             </label>
             <label className="block space-y-1 text-sm">
               <span>Effective date</span>
-              <Input type="date" name="effectiveDate" min={policy.termStart} max={policy.termEnd} required />
+              <Input type="date" name="effectiveDate" min={policy.termStart} max={policy.termEnd} defaultValue={add?.effectiveDate} required />
               <span className="block text-xs text-muted-foreground">
                 Inside the term, {formatDate(policy.termStart)} to {formatDate(policy.termEnd)}. It runs to the term end.
               </span>
             </label>
             <label className="block space-y-1 text-sm">
               <span>Reason</span>
-              <Input name="reason" placeholder="Customer asked for Cyber" />
+              <Input name="reason" placeholder="Customer asked for Cyber" defaultValue={add?.reason} />
             </label>
           </MoneyDialog>
         )}
         {!cancelled && liveCyber && (
           <MoneyDialog
+            key={correct?.id ?? "correct"}
+            defaultOpen={Boolean(correct)}
             trigger="Correct effective date"
             title="Correct Cyber's effective date"
             confirmLabel="Confirm and post"
@@ -110,42 +133,46 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
             confirm={correctEffectiveDate.bind(null, policy.id)}
           >
             <input type="hidden" name="coverageId" value={liveCyber.id} />
+            {correct && <FromAi suggestion={correct} />}
             <p className="text-sm">
               {liveCyber.name} now starts on <strong>{formatDate(liveCyber.effectiveDate)}</strong>. Its charge is reversed and re-rated from
               the new date to the term end. General Liability always starts on the term start.
             </p>
             <label className="block space-y-1 text-sm">
               <span>New effective date</span>
-              <Input type="date" name="newEffectiveDate" min={policy.termStart} max={policy.termEnd} required />
+              <Input type="date" name="newEffectiveDate" min={policy.termStart} max={policy.termEnd} defaultValue={correct?.effectiveDate} required />
             </label>
             <label className="block space-y-1 text-sm">
               <span>Reason</span>
-              <Input name="reason" placeholder="Customer gave the wrong start date" />
+              <Input name="reason" placeholder="Customer gave the wrong start date" defaultValue={correct?.reason} />
             </label>
           </MoneyDialog>
         )}
         {!cancelled && (
           <MoneyDialog
+            key={cancel?.id ?? "cancel"}
+            defaultOpen={Boolean(cancel)}
             trigger="Cancel policy"
             title="Cancel the policy"
             confirmLabel="Confirm cancellation"
             preview={previewCancellation.bind(null, policy.id)}
             confirm={cancelPolicy.bind(null, policy.id)}
           >
+            {cancel && <FromAi suggestion={cancel} />}
             <p className="text-sm">
               Pro-rata, no penalty: each coverage returns its unused days. The policy is cancelled as soon as you confirm, and any credit left is
               refunded through Stripe.
             </p>
             <label className="block space-y-1 text-sm">
               <span>Cancel date</span>
-              <Input type="date" name="cancelDate" min={policy.termStart} max={policy.termEnd} required />
+              <Input type="date" name="cancelDate" min={policy.termStart} max={policy.termEnd} defaultValue={cancel?.effectiveDate} required />
               <span className="block text-xs text-muted-foreground">
                 Inside the term. {formatDate(policy.termStart)} returns everything.
               </span>
             </label>
             <label className="block space-y-1 text-sm">
               <span>Reason</span>
-              <Input name="reason" placeholder="Customer closed the business" />
+              <Input name="reason" placeholder="Customer closed the business" defaultValue={cancel?.reason} />
             </label>
           </MoneyDialog>
         )}
@@ -157,6 +184,8 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
           />
         )}
       </div>
+
+      {aiOn && <EmailToAction policyId={policy.id} />}
 
       <Card>
         <CardHeader>

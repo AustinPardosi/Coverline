@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireRole } from "@/server/auth/guards";
 import { getStripe } from "@/server/integrations/stripe";
+import * as aiService from "@/server/services/aiService";
 import * as policyService from "@/server/services/policyService";
 import * as scenarioService from "@/server/services/scenarioService";
 import { toFailure, type ActionResult } from "./result";
@@ -61,6 +62,13 @@ const AddCoverageInput = z.object({ code: z.enum(["GL", "CYBER"]), effectiveDate
 const Confirmed = z.object({ reason: z.string().trim().min(1, "Give a reason; it is kept on the timeline."), expectedNetCents: z.coerce.number().int() });
 const invalid = (error: z.ZodError) => ({ ok: false as const, error: { code: "invalid_input", message: error.issues[0].message } });
 
+/** A dialog pre-filled from an AI suggestion carries its id: link the transaction it became. The money already posted, so a failure here is only logged. */
+async function linkSuggestion(formData: FormData, policyId: string, transactionDisplayId: string, confirmed: { effectiveDate: string; reason: string }) {
+  const id = formData.get("aiSuggestionId");
+  if (typeof id !== "string" || !id) return;
+  await aiService.recordConfirmation(id, policyId, transactionDisplayId, confirmed).catch((error) => console.error("Could not link the AI suggestion:", error));
+}
+
 /** Preview T2: the plan Confirm will post, nothing written. */
 export async function previewAddCoverage(policyId: string, formData: FormData): Promise<ActionResult<policyService.MoneyPreview>> {
   await requireRole("broker");
@@ -80,6 +88,7 @@ export async function addCoverage(policyId: string, formData: FormData): Promise
   if (!input.success) return invalid(input.error);
   try {
     const data = await policyService.addCoverage(policyId, input.data, session.userId);
+    await linkSuggestion(formData, policyId, data.transactionDisplayId, { effectiveDate: input.data.effectiveDate, reason: input.data.reason });
     revalidatePath(`/broker/policies/${policyId}`);
     return { ok: true, data };
   } catch (error) {
@@ -108,6 +117,7 @@ export async function correctEffectiveDate(policyId: string, formData: FormData)
   if (!input.success) return invalid(input.error);
   try {
     const data = await policyService.correctEffectiveDate(policyId, input.data, session.userId);
+    await linkSuggestion(formData, policyId, data.transactionDisplayId, { effectiveDate: input.data.newEffectiveDate, reason: input.data.reason });
     revalidatePath(`/broker/policies/${policyId}`);
     return { ok: true, data };
   } catch (error) {
@@ -137,6 +147,7 @@ export async function cancelPolicy(policyId: string, formData: FormData): Promis
   if (!input.success) return invalid(input.error);
   try {
     const { transactionDisplayId } = await policyService.cancelPolicy(policyId, input.data, session.userId, { stripe: getStripe() });
+    await linkSuggestion(formData, policyId, transactionDisplayId, { effectiveDate: input.data.cancelDate, reason: input.data.reason });
     revalidatePath(`/broker/policies/${policyId}`);
     return { ok: true, data: { transactionDisplayId } };
   } catch (error) {

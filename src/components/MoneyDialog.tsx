@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, useTransition, type ReactNode } from "react";
+import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { MoneyPreview } from "@/components/MoneyPreview";
 import { Button } from "@/components/ui/button";
 import type { ActionResult } from "@/server/actions/result";
@@ -13,19 +13,24 @@ type Props = {
   children: ReactNode; // the form's fields
   preview: (formData: FormData) => Promise<ActionResult<Preview>>;
   confirm: (formData: FormData) => Promise<ActionResult<unknown>>; // receives expectedNetCents (and expectedRefundCents) too
+  defaultOpen?: boolean; // opened by an AI suggestion, fields pre-filled
 };
 
 /**
  * Every money action: form → Preview (writes nothing) → Confirm with the previewed net (and refund).
  * Editing a field drops the preview, so what is confirmed is always what was shown.
  */
-export function MoneyDialog({ trigger, title, confirmLabel, children, preview, confirm }: Props) {
+export function MoneyDialog({ trigger, title, confirmLabel, children, preview, confirm, defaultOpen = false }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const form = useRef<HTMLFormElement>(null);
   const [shown, setShown] = useState<Preview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const [step, setStep] = useState<"preview" | "confirm" | null>(null);
+
+  useEffect(() => {
+    if (defaultOpen && !dialog.current!.open) dialog.current!.showModal();
+  }, [defaultOpen]);
 
   const reset = () => {
     setShown(null);
