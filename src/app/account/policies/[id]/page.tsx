@@ -4,11 +4,12 @@ import { notFound } from "next/navigation";
 import { AmountDue } from "@/components/AmountDue";
 import { CoverageTerm } from "@/components/CoverageTerm";
 import { ExplainBill } from "@/components/ExplainBill";
-import { Money } from "@/components/Money";
+import { balanceTone, Money } from "@/components/Money";
 import { EmptyState, Section } from "@/components/Section";
 import { StatusBadge } from "@/components/StatusBadge";
 import { TraceDrawer } from "@/components/TraceDrawer";
 import { DOCUMENT_KIND, formatDate, formatMoment, WHAT_HAPPENED } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import { requireRole } from "@/server/auth/guards";
 import { getAi } from "@/server/integrations/openrouter";
 import { coverageInWords } from "@/server/services/accountService";
@@ -27,6 +28,7 @@ export default async function Page({ params }: PageProps<"/account/policies/[id]
   if (!ws || ws.customer.id !== session.customerId) notFound();
   const { policy, payments, documents } = ws;
   const lines = traceStatement(ws, "policyholder");
+  const closing = balanceTone(ws.balanceCents);
   const live = ws.coverages.filter((c) => !c.supersededBy);
 
   return (
@@ -87,19 +89,42 @@ export default async function Page({ params }: PageProps<"/account/policies/[id]
           <EmptyState icon={<ScrollText />}>Nothing on your statement yet.</EmptyState>
         ) : (
           <ul className="divide-y divide-line rounded-md border border-line bg-surface text-sm">
-            {lines.map((t, i) => (
-              <li key={t.lineId} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3">
-                <span className="w-32">
-                  <span className="block">{formatDate(ws.statement[i].effectiveDate)}</span>
-                  <span className="block text-xs text-ink-muted">recorded {recordedOn(ws.statement[i].postedAt)}</span>
-                </span>
-                <span className="min-w-0 flex-1">{t.title}</span>
-                <Money cents={t.amountCents} signed />
-                <TraceDrawer trace={t} className="w-32 text-right text-sm text-brand hover:underline">
-                  Why this amount?
-                </TraceDrawer>
-              </li>
-            ))}
+            <li aria-hidden className="hidden gap-x-4 px-4 py-2 text-label text-ink-muted sm:flex">
+              <span className="w-32">Date</span>
+              <span className="flex-1">What happened</span>
+              <span className="w-28 text-right">Amount</span>
+              <span className="w-28 text-right">Balance</span>
+              <span className="w-32" />
+            </li>
+            {lines.map((t, i) => {
+              const row = ws.statement[i];
+              const replaced = row.reversedByDisplayId !== null; // the original charge stays, marked, and is taken back below
+              return (
+                <li key={t.lineId} className={cn("flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3", replaced && "text-ink-muted")}>
+                  <span className="w-32">
+                    <span className="block">{formatDate(row.effectiveDate)}</span>
+                    <span className="block text-xs text-ink-muted">recorded {recordedOn(row.postedAt)}</span>
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className={cn("block", replaced && "line-through decoration-line-strong")}>{t.title}</span>
+                    {replaced && <span className="block text-xs">Replaced by the correction below</span>}
+                  </span>
+                  <Money cents={t.amountCents} signed className={cn("w-28 text-right", replaced && "line-through decoration-line-strong")} />
+                  <span className="w-28 text-right">
+                    <span className="sr-only">Balance after this line: </span>
+                    <Money cents={row.balanceCents} />
+                  </span>
+                  <TraceDrawer trace={t} className="w-32 text-right text-sm text-brand hover:underline">
+                    Why this amount?
+                  </TraceDrawer>
+                </li>
+              );
+            })}
+            <li className={cn("flex items-center justify-end gap-x-4 px-4 py-3 font-medium", closing.className)}>
+              <span>{closing.label}</span>
+              <Money cents={Math.abs(ws.balanceCents)} className="w-28 text-right" />
+              <span className="w-32" />
+            </li>
           </ul>
         )}
       </Section>
