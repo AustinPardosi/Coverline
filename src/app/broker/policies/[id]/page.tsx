@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { ActionButton } from "@/components/ActionButton";
+import { CopyLinkButton } from "@/components/CopyLinkButton";
 import { CancelPendingPaymentButton } from "@/components/CancelPendingPaymentButton";
 import { CoverageTerm } from "@/components/CoverageTerm";
 import { EmailToAction } from "@/components/EmailToAction";
@@ -74,7 +75,6 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
   const suggested = (action: Suggestion["action"]) => (suggestion?.action === action ? suggestion : null);
   const [add, correct, cancel] = [suggested("add_coverage"), suggested("correct_effective_date"), suggested("cancel_policy")];
   const balance = balanceTone(ws.balanceCents);
-  const hasActions = !cancelled || ws.refundableCreditCents > 0;
 
   return (
     <div className="space-y-8">
@@ -139,108 +139,108 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
             </dl>
           </div>
 
-          {hasActions && (
-            <div className="flex flex-wrap items-center gap-2 border-t border-line bg-paper/50 px-6 py-3">
-              {!cancelled && !liveCyber && (
+          <div className="flex flex-wrap items-center gap-2 border-t border-line bg-paper/50 px-6 py-3">
+            {!cancelled && !liveCyber && (
+              <MoneyDialog
+                key={add?.id ?? "add"}
+                defaultOpen={Boolean(add)}
+                trigger={
+                  <>
+                    <Plus />
+                    Add coverage
+                  </>
+                }
+                title="Add coverage"
+                confirmLabel="Confirm and post"
+                preview={previewAddCoverage.bind(null, policy.id)}
+                confirm={addCoverage.bind(null, policy.id)}
+              >
+                {add && <FromAi suggestion={add} />}
+                <Field label="Coverage">
+                  <select name="code" className="h-9 w-full rounded-sm border border-line-strong bg-surface px-2.5 text-sm">
+                    <option value="CYBER">
+                      {RATING_V1.CYBER.name}, {RATING_V1.CYBER.limitLabel}, {formatMoney(RATING_V1.CYBER.annualCents)} a year
+                    </option>
+                  </select>
+                </Field>
+                <Field label="Effective date" hint={`Inside the term, ${formatDate(policy.termStart)} to ${formatDate(policy.termEnd)}. It runs to the term end.`}>
+                  <Input type="date" name="effectiveDate" min={policy.termStart} max={lastDay} defaultValue={add?.effectiveDate} required />
+                </Field>
+                <Field label="Reason">
+                  <Input name="reason" required placeholder="e.g. Customer asked for Cyber" defaultValue={add?.reason} />
+                </Field>
+              </MoneyDialog>
+            )}
+            {!cancelled && liveCyber && (
+              <MoneyDialog
+                key={correct?.id ?? "correct"}
+                defaultOpen={Boolean(correct)}
+                trigger={
+                  <>
+                    <CalendarClock />
+                    Correct effective date
+                  </>
+                }
+                title="Correct Cyber's effective date"
+                confirmLabel="Confirm and post"
+                preview={previewCorrection.bind(null, policy.id)}
+                confirm={correctEffectiveDate.bind(null, policy.id)}
+              >
+                <input type="hidden" name="coverageId" value={liveCyber.id} />
+                {correct && <FromAi suggestion={correct} />}
+                <p className="text-sm">
+                  {liveCyber.name} now starts on <strong className="font-semibold">{formatDate(liveCyber.effectiveDate)}</strong>. Its charge is reversed and
+                  re-rated from the new date to the term end. General Liability always starts on the term start.
+                </p>
+                <Field label="New effective date">
+                  <Input type="date" name="newEffectiveDate" min={policy.termStart} max={lastDay} defaultValue={correct?.effectiveDate} required />
+                </Field>
+                <Field label="Reason">
+                  <Input name="reason" required placeholder="e.g. Customer gave the wrong start date" defaultValue={correct?.reason} />
+                </Field>
+              </MoneyDialog>
+            )}
+            {/* The policyholder's own policy page: statement, Pay buttons, documents. Signed out, they sign in and land on it. */}
+            <CopyLinkButton path={`/account/policies/${policy.id}`} label="Copy payment link" />
+            {ws.refundableCreditCents > 0 && (
+              <ActionButton
+                action={refundCredit.bind(null, policy.id, ws.refundableCreditCents)}
+                label={`Refund credit ${formatMoney(ws.refundableCreditCents)}`}
+                pendingLabel="Refunding…"
+              />
+            )}
+            {!cancelled && (
+              <div className="ml-auto">
                 <MoneyDialog
-                  key={add?.id ?? "add"}
-                  defaultOpen={Boolean(add)}
+                  key={cancel?.id ?? "cancel"}
+                  defaultOpen={Boolean(cancel)}
+                  danger
                   trigger={
                     <>
-                      <Plus />
-                      Add coverage
+                      <Ban />
+                      Cancel policy
                     </>
                   }
-                  title="Add coverage"
-                  confirmLabel="Confirm and post"
-                  preview={previewAddCoverage.bind(null, policy.id)}
-                  confirm={addCoverage.bind(null, policy.id)}
+                  title="Cancel the policy"
+                  confirmLabel="Confirm cancellation"
+                  preview={previewCancellation.bind(null, policy.id)}
+                  confirm={cancelPolicy.bind(null, policy.id)}
                 >
-                  {add && <FromAi suggestion={add} />}
-                  <Field label="Coverage">
-                    <select name="code" className="h-9 w-full rounded-sm border border-line-strong bg-surface px-2.5 text-sm">
-                      <option value="CYBER">
-                        {RATING_V1.CYBER.name}, {RATING_V1.CYBER.limitLabel}, {formatMoney(RATING_V1.CYBER.annualCents)} a year
-                      </option>
-                    </select>
-                  </Field>
-                  <Field label="Effective date" hint={`Inside the term, ${formatDate(policy.termStart)} to ${formatDate(policy.termEnd)}. It runs to the term end.`}>
-                    <Input type="date" name="effectiveDate" min={policy.termStart} max={lastDay} defaultValue={add?.effectiveDate} required />
-                  </Field>
-                  <Field label="Reason">
-                    <Input name="reason" required placeholder="e.g. Customer asked for Cyber" defaultValue={add?.reason} />
-                  </Field>
-                </MoneyDialog>
-              )}
-              {!cancelled && liveCyber && (
-                <MoneyDialog
-                  key={correct?.id ?? "correct"}
-                  defaultOpen={Boolean(correct)}
-                  trigger={
-                    <>
-                      <CalendarClock />
-                      Correct effective date
-                    </>
-                  }
-                  title="Correct Cyber's effective date"
-                  confirmLabel="Confirm and post"
-                  preview={previewCorrection.bind(null, policy.id)}
-                  confirm={correctEffectiveDate.bind(null, policy.id)}
-                >
-                  <input type="hidden" name="coverageId" value={liveCyber.id} />
-                  {correct && <FromAi suggestion={correct} />}
+                  {cancel && <FromAi suggestion={cancel} />}
                   <p className="text-sm">
-                    {liveCyber.name} now starts on <strong className="font-semibold">{formatDate(liveCyber.effectiveDate)}</strong>. Its charge is reversed and
-                    re-rated from the new date to the term end. General Liability always starts on the term start.
+                    Pro-rata, no penalty: each coverage returns its unused days. The policy is cancelled as soon as you confirm, and any credit left is
+                    refunded through Stripe.
                   </p>
-                  <Field label="New effective date">
-                    <Input type="date" name="newEffectiveDate" min={policy.termStart} max={lastDay} defaultValue={correct?.effectiveDate} required />
+                  <Field label="Cancel date" hint={`Inside the term. ${formatDate(policy.termStart)} returns everything.`}>
+                    <Input type="date" name="cancelDate" min={policy.termStart} max={lastDay} defaultValue={cancel?.effectiveDate} required />
                   </Field>
                   <Field label="Reason">
-                    <Input name="reason" required placeholder="e.g. Customer gave the wrong start date" defaultValue={correct?.reason} />
+                    <Input name="reason" required placeholder="e.g. Customer closed the business" defaultValue={cancel?.reason} />
                   </Field>
                 </MoneyDialog>
-              )}
-              {ws.refundableCreditCents > 0 && (
-                <ActionButton
-                  action={refundCredit.bind(null, policy.id, ws.refundableCreditCents)}
-                  label={`Refund credit ${formatMoney(ws.refundableCreditCents)}`}
-                  pendingLabel="Refunding…"
-                />
-              )}
-              {!cancelled && (
-                <div className="ml-auto">
-                  <MoneyDialog
-                    key={cancel?.id ?? "cancel"}
-                    defaultOpen={Boolean(cancel)}
-                    danger
-                    trigger={
-                      <>
-                        <Ban />
-                        Cancel policy
-                      </>
-                    }
-                    title="Cancel the policy"
-                    confirmLabel="Confirm cancellation"
-                    preview={previewCancellation.bind(null, policy.id)}
-                    confirm={cancelPolicy.bind(null, policy.id)}
-                  >
-                    {cancel && <FromAi suggestion={cancel} />}
-                    <p className="text-sm">
-                      Pro-rata, no penalty: each coverage returns its unused days. The policy is cancelled as soon as you confirm, and any credit left is
-                      refunded through Stripe.
-                    </p>
-                    <Field label="Cancel date" hint={`Inside the term. ${formatDate(policy.termStart)} returns everything.`}>
-                      <Input type="date" name="cancelDate" min={policy.termStart} max={lastDay} defaultValue={cancel?.effectiveDate} required />
-                    </Field>
-                    <Field label="Reason">
-                      <Input name="reason" required placeholder="e.g. Customer closed the business" defaultValue={cancel?.reason} />
-                    </Field>
-                  </MoneyDialog>
-                </div>
-              )}
-            </div>
-          )}
+              </div>
+            )}
+          </div>
         </section>
       </div>
 

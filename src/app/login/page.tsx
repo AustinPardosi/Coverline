@@ -18,7 +18,8 @@ const SAMPLE = [
   { text: "Cyber from Feb 22, 2027", calc: "$1,825.00 × 313 ÷ 365", amount: "+1,565.00" },
 ];
 
-export default function LoginPage() {
+export default async function LoginPage({ searchParams }: PageProps<"/login">) {
+  const { next } = await searchParams;
   return (
     <main className="grid flex-1 lg:grid-cols-2">
       <section className="hidden flex-col justify-between gap-12 bg-brand p-12 text-paper lg:flex">
@@ -70,7 +71,7 @@ export default function LoginPage() {
             <h2 className="text-display">Sign in</h2>
             <p className="text-sm text-ink-muted">Policy administration for Startup Liability.</p>
           </div>
-          <LoginForm />
+          <LoginForm next={typeof next === "string" ? next : undefined} />
           <p className="text-xs text-ink-muted">
             Both demo roles use the password <span className="font-mono text-ink">{DEMO_PASSWORD}</span>.
           </p>

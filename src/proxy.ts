@@ -7,7 +7,12 @@ import { homeFor, sessionOptions, type SessionData } from "@/server/auth/session
 export async function proxy(request: NextRequest) {
   const response = NextResponse.next();
   const session = await getIronSession<SessionData>(nextProxyCookies(request, response), sessionOptions);
-  if (!session.role) return NextResponse.redirect(new URL("/login", request.url));
+  if (!session.role) {
+    // Back to this page after sign-in (a copied payment link lands on the policy, not the home page).
+    const login = new URL("/login", request.url);
+    login.searchParams.set("next", request.nextUrl.pathname + request.nextUrl.search);
+    return NextResponse.redirect(login);
+  }
 
   const area = request.nextUrl.pathname.startsWith("/broker") ? "broker" : "policyholder";
   if (session.role !== area) return NextResponse.redirect(new URL(homeFor(session.role), request.url));

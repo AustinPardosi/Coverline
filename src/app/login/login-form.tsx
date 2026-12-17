@@ -13,7 +13,9 @@ const DEMOS = [
   { email: DEMO_POLICYHOLDER_EMAIL, label: "Continue as policyholder", hint: "Acme Robotics: pay and read the statement", icon: Building },
 ];
 
-export function LoginForm() {
+/** `next`: the page to return to after sign-in, checked by the action (only within the user's own area). */
+export function LoginForm({ next }: { next?: string }) {
+  const back = next && <input type="hidden" name="next" value={next} />;
   const [state, formAction, pending] = useActionState(signIn, null);
 
   return (
@@ -24,6 +26,7 @@ export function LoginForm() {
           <form key={email} action={formAction}>
             <input type="hidden" name="email" value={email} />
             <input type="hidden" name="password" value={DEMO_PASSWORD} />
+            {back}
             <button
               type="submit"
               disabled={pending}
@@ -48,6 +51,7 @@ export function LoginForm() {
       </div>
 
       <form action={formAction} className="space-y-4">
+        {back}
         <div className="space-y-1.5">
           <Label htmlFor="email">Email</Label>
           <Input id="email" name="email" type="email" autoComplete="username" required />

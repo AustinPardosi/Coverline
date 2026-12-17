@@ -2,6 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { returnTo } from "@/lib/returnTo";
 import { getSession, homeFor } from "@/server/auth/session";
 import { authenticate } from "@/server/services/userService";
 import type { ActionResult } from "./result";
@@ -29,7 +30,7 @@ export async function signIn(_prev: ActionResult<never> | null, formData: FormDa
   session.customerId = user.customerId;
   session.name = user.name;
   await session.save();
-  redirect(homeFor(user.role));
+  redirect(returnTo(homeFor(user.role), formData.get("next")));
 }
 
 export async function signOut() {
