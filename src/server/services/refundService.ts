@@ -108,10 +108,10 @@ async function findRefund(tx: Tx, stripeRefundId: string, refundId: string | und
   return byMetadata ?? null;
 }
 
-const STATUS: Record<string, RefundStatus> = { pending: "pending", requires_action: "pending", succeeded: "succeeded", failed: "failed", canceled: "canceled" };
+export const STATUS: Record<string, RefundStatus> = { pending: "pending", requires_action: "pending", succeeded: "succeeded", failed: "failed", canceled: "canceled" };
 
 // succeeded is not final for a refund: Stripe can report it failed later.
-const FORWARD: Record<RefundStatus, RefundStatus[]> = {
+export const FORWARD: Record<RefundStatus, RefundStatus[]> = {
   pending: ["succeeded", "failed", "canceled"],
   succeeded: ["failed"],
   failed: [],

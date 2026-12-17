@@ -24,7 +24,7 @@ export function AppHeader({ name, role, links }: { name: string; role: string; l
 
   return (
     <header className="sticky top-0 z-20 border-b border-line bg-surface">
-      <div className="mx-auto flex h-16 w-full max-w-6xl items-center gap-8 px-6">
+      <div className="mx-auto flex h-16 w-full max-w-6xl items-center gap-6 px-6">
         <Link href={links[0].href} className="shrink-0">
           <Logo className="h-6 w-auto" />
         </Link>
@@ -45,18 +45,16 @@ export function AppHeader({ name, role, links }: { name: string; role: string; l
           ))}
         </nav>
         <div className="ml-auto flex items-center gap-4">
-          <span title="Stripe and Mailtrap sandboxes: no real money moves" className="hidden rounded-full bg-marigold px-2.5 py-0.5 text-label text-on-marigold md:inline">
+          <span title="Stripe and Mailtrap sandboxes: no real money moves" className="hidden rounded-full bg-marigold px-2.5 py-0.5 text-label whitespace-nowrap text-on-marigold md:inline">
             Test mode
           </span>
-          <div className="flex items-center gap-2.5">
-            <span aria-hidden className="flex size-8 items-center justify-center rounded-full bg-brand text-xs font-semibold text-on-brand">
-              {initials}
+          {/* The name sits in the avatar's tooltip: five nav links leave no room for it beside them. */}
+          <span title={`${name} · ${role}`} className="flex size-8 items-center justify-center rounded-full bg-brand text-xs font-semibold text-on-brand">
+            <span aria-hidden>{initials}</span>
+            <span className="sr-only">
+              Signed in as {name}, {role}
             </span>
-            <div className="hidden leading-tight lg:block">
-              <p className="text-sm font-medium">{name}</p>
-              <p className="text-xs text-ink-muted">{role}</p>
-            </div>
-          </div>
+          </span>
           <form action={signOut}>
             <Button type="submit" variant="ghost" size="sm">
               <LogOut />

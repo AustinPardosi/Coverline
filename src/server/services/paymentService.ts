@@ -188,7 +188,7 @@ async function lockPayment(tx: Tx, payment: Payment) {
 }
 
 // Payments move forward only. failed -> succeeded is the same PaymentIntent paid on a second try.
-const FORWARD: Record<PaymentStatus, PaymentStatus[]> = {
+export const FORWARD: Record<PaymentStatus, PaymentStatus[]> = {
   open: ["pending", "succeeded", "failed", "canceled"],
   pending: ["succeeded", "failed", "canceled"],
   failed: ["succeeded"],
@@ -196,7 +196,7 @@ const FORWARD: Record<PaymentStatus, PaymentStatus[]> = {
   canceled: [],
 };
 
-function statusOf(intent: StripePaymentIntent): PaymentStatus | null {
+export function statusOf(intent: StripePaymentIntent): PaymentStatus | null {
   if (intent.status === "succeeded") return "succeeded";
   if (intent.status === "processing") return "pending";
   if (intent.status === "canceled") return "canceled";

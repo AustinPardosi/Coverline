@@ -1,4 +1,4 @@
-import { Activity, FilePlus2, Files } from "lucide-react";
+import { Activity, FilePlus2, Files, PiggyBank, Scale } from "lucide-react";
 import { AppHeader } from "@/components/AppHeader";
 import { requireRole } from "@/server/auth/guards";
 
@@ -12,6 +12,8 @@ export default async function BrokerLayout({ children }: LayoutProps<"/broker">)
         links={[
           { href: "/broker", label: "Policies", icon: <Files /> },
           { href: "/broker/customers/new", label: "New policy", icon: <FilePlus2 /> },
+          { href: "/broker/earned-premium", label: "Earned premium", icon: <PiggyBank /> },
+          { href: "/broker/reconciliation", label: "Reconciliation", icon: <Scale /> },
           { href: "/broker/integrations", label: "Integration log", icon: <Activity /> },
         ]}
       />
