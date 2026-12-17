@@ -89,6 +89,8 @@ Every amount in Coverline comes from one formula, rounded once to the cent and s
 | GL, General Liability | $1M per occurrence, $2M aggregate | $3,650.00 | $10.00 |
 | CYBER, Cyber Liability | $1M aggregate | $1,825.00 | $5.00 |
 
+A limit change (decision log, 2026-12-18 05:08) can move General Liability to $2M per occurrence, $4M aggregate at $5,475.00 a year (`GL_LIMITS`, 1.5 times).
+
 The annual premium is copied onto each coverage row when it is created, so a later price change never alters an existing policy.
 
 **Days**
@@ -760,13 +762,14 @@ Seven screens. Broker screens should feel like an internal tool people live in a
 **Broker policy workspace**
 
 - **Header:** policy number, insured, status badge, term, balance as “Amount due $35.00” or “Credit $35.00”, policy premium (the sum of charges, reversals and return premiums; labelled “Earned premium” once cancelled).
-- **Actions:** Add coverage, Correct effective date (Cyber only), Cancel policy, Copy payment link (the policyholder’s policy page), Refund credit (only when there is refundable credit), Cancel pending payment (only while a bank payment is pending), Demo scenarios.
+- **Actions:** Add coverage, Correct effective date (Cyber only), Remove Cyber, Change limits (General Liability), Cancel policy, Copy payment link (the policyholder’s policy page), Refund credit (only when there is refundable credit), Cancel pending payment (only while a bank payment is pending), Demo scenarios.
 - **Coverages card:** code, limit, annual premium, effective to end date, live or superseded (superseded rows greyed with “replaced by T3”).
 - **Tabs:**
    1. Timeline: T1 to Tn with type, effective date, recorded time, who, net amount, document link.
-   2. Statement: every ledger line with running balance. Reversed lines are struck through with “reversed by L-000005”. Click any line to open the trace drawer.
+   2. Statement: every ledger line with running balance. Reversed lines are struck through with “reversed by L-000005”. Click any line to open the trace drawer. “As recorded: T1 T2 …” shows the statement as it stood right after an earlier transaction.
    3. Payments and refunds: status badges (open, pending, succeeded, failed, canceled), Stripe IDs that open the Stripe test dashboard.
    4. Documents and emails: PDF links, Mailtrap status (sent, captured) and a “Check emails” button.
+   5. Certificates: the certificates of insurance made for this policy, with who made them and their check link.
 
 **Every money action uses the same dialog:** form → “Preview” → a `MoneyPreview` listing each line that will post, its formula, the net change and the new balance → “Confirm”. Confirm sends back the net the broker saw; if the server’s re-plan differs, it asks for a new preview.
 

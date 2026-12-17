@@ -264,6 +264,11 @@ describe("planLimitChange: General Liability's limits from a date ($2M/$4M = 547
     const plan = planLimitChange(new Book().state, { limit: "2M/4M", effectiveDate: "2027-01-01" });
     expect(plan.entries.map((e) => e.amountCents)).toEqual([-365000, 547500]);
     expect(plan.netCents).toBe(182500);
+    const book = new Book();
+    book.post(planLimitChange(book.state, { limit: "2M/4M", effectiveDate: "2027-07-01" }));
+    expect(() => planAddCoverage(book.state, { code: "GL", effectiveDate: "2027-09-01" })).toThrow(
+      new InvalidCoverageError("General Liability is already on this policy."), // its $1M stretch ends Jul 1, but GL runs to the term end
+    );
   });
 
   it("a later change splits only the stretch it lands in; an earlier one keeps the later change on its own date", () => {
@@ -393,6 +398,9 @@ describe("planRemoveCoverage: the Cyber add-on taken off from a date", () => {
     book.post(planRemoveCoverage(book.state, { code: "CYBER", effectiveDate: "2027-07-01" }));
     expect(() => planRemoveCoverage(book.state, { code: "CYBER", effectiveDate: "2027-08-01" })).toThrow(
       new InvalidDateError("Cyber Liability already ends on Jul 1 2027."),
+    );
+    expect(() => planAddCoverage(book.state, { code: "CYBER", effectiveDate: "2027-09-01" })).toThrow(
+      new InvalidCoverageError("Cyber Liability was removed from Jul 1 2027; adding it back in the same term is not supported."),
     );
     book.state.policy.status = "cancelled";
     expect(() => planRemoveCoverage(book.state, { code: "CYBER", effectiveDate: "2027-05-01" })).toThrow(PolicyNotActiveError);

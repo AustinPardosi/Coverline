@@ -16,6 +16,7 @@ import { ensureStripeCustomer } from "./customerService";
 import { storeDocument } from "./documentService";
 import { sendQueuedEmail, type EmailDeps } from "./emailService";
 import { createRefunds, sendRefunds } from "./refundService";
+import { isUuid } from "@/lib/utils";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -91,7 +92,7 @@ type T1Input = { termStartDate: IsoDate; includeCyber: boolean; expectedNetCents
 export async function issuePolicyForCustomer(customerId: string, input: T1Input, actorUserId: string, deps: { stripe?: StripeCustomers } & EmailDeps = {}) {
   const { policyId, emailId } = await db.transaction(async (tx) => {
     const plan = planT1(input);
-    const [customer] = UUID.test(customerId) ? await tx.select().from(customers).where(eq(customers.id, customerId)) : [];
+    const [customer] = isUuid(customerId) ? await tx.select().from(customers).where(eq(customers.id, customerId)) : [];
     if (!customer) throw new NotFoundError("Customer");
     return writeT1(tx, customer, plan, input, actorUserId, deps);
   });
@@ -151,11 +152,10 @@ async function writeT1(
   return { policyId: policy.id, emailId };
 }
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Everything the engine needs about a policy. For a write, call it inside the transaction after the lock. */
 export async function loadState(q: typeof db | Tx, policyId: string) {
-  const [row] = UUID.test(policyId)
+  const [row] = isUuid(policyId)
     ? await q.select({ policy: policies, customer: customers }).from(policies).innerJoin(customers, eq(customers.id, policies.customerId)).where(eq(policies.id, policyId))
     : [];
   if (!row) throw new NotFoundError();
@@ -194,7 +194,7 @@ type LoadedState = Awaited<ReturnType<typeof loadState>>;
 
 /** Lock the policy row, then read its state: every write that posts ledger lines starts here. */
 export async function lockAndLoad(tx: Tx, policyId: string) {
-  if (UUID.test(policyId)) await tx.select({ id: policies.id }).from(policies).where(eq(policies.id, policyId)).for("update");
+  if (isUuid(policyId)) await tx.select({ id: policies.id }).from(policies).where(eq(policies.id, policyId)).for("update");
   return loadState(tx, policyId);
 }
 
@@ -241,6 +241,34 @@ function preview(state: PolicyState, plan: Plan) {
 /** Cancellation also shows the refund Confirm will start, slice by slice. */
 export type MoneyPreview = ReturnType<typeof preview> & { refundCents?: Cents; refunds?: { paymentDisplayId: string; amountCents: Cents }[] };
 
+/** One endorsement: what it is, how to plan it under the lock, and the sentence its PDF says. */
+type Endorsement = {
+  type: "add_coverage" | "correct_effective_date" | "change_limit" | "remove_coverage";
+  effectiveDate: IsoDate;
+  subject?: string;
+  plan: (state: LoadedState, tx: Tx) => { plan: Plan; correctsTransactionId?: string } | Promise<{ plan: Plan; correctsTransactionId?: string }>;
+  change: (state: LoadedState, plan: Plan) => string;
+};
+
+/**
+ * Every endorsement the same way: lock the policy, plan, refuse a net that differs from what the broker previewed,
+ * record the transaction, post its lines, render and file the endorsement PDF; the email goes after commit.
+ */
+async function endorse(policyId: string, request: { reason: string; expectedNetCents: Cents }, actorUserId: string, deps: EmailDeps, e: Endorsement) {
+  const { transactionDisplayId, emailId } = await db.transaction(async (tx) => {
+    const state = await lockAndLoad(tx, policyId);
+    const { plan, correctsTransactionId } = await e.plan(state, tx);
+    if (plan.netCents !== request.expectedNetCents) throw new PolicyChangedError();
+    const t = await insertTransaction(tx, state, { type: e.type, effectiveDate: e.effectiveDate, reason: request.reason, actorUserId, input: request, correctsTransactionId });
+    await postPlan(tx, policyId, t.id, plan);
+    const pdf = await renderEndorsement({ head: head(state, t), change: e.change(state, plan), effectiveDate: e.effectiveDate, reason: request.reason, lines: plan.entries, netCents: plan.netCents });
+    const { emailId } = await fileDocument(tx, state, t, "endorsement", e.subject ?? "Your policy was updated", pdf, deps);
+    return { transactionDisplayId: t.displayId, emailId };
+  });
+  await sendQueuedEmail(emailId, deps);
+  return { transactionDisplayId };
+}
+
 export type AddCoverageInput = { code: CoverageCode; effectiveDate: IsoDate };
 
 /** Preview T2: the same plan Confirm will post, nothing written. */
@@ -251,26 +279,15 @@ export async function previewAddCoverage(policyId: string, input: AddCoverageInp
 
 /** T2: re-plan under the policy lock; refuse if the net is not what the broker previewed. The endorsement is emailed after commit. */
 export async function addCoverage(policyId: string, input: AddCoverageInput & { reason: string; expectedNetCents: Cents }, actorUserId: string, deps: EmailDeps = {}) {
-  const { transactionDisplayId, emailId } = await db.transaction(async (tx) => {
-    const state = await lockAndLoad(tx, policyId);
-    const plan = planAddCoverage(state, input);
-    if (plan.netCents !== input.expectedNetCents) throw new PolicyChangedError();
-    const t = await insertTransaction(tx, state, { type: "add_coverage", effectiveDate: input.effectiveDate, reason: input.reason, actorUserId, input });
-    await postPlan(tx, policyId, t.id, plan);
-    const added = plan.newCoverages[0];
-    const pdf = await renderEndorsement({
-      head: head(state, t),
-      change: `${RATING_V1[added.code].name} added from ${formatDate(added.effectiveDate)} to ${formatDate(added.endDate)}, limit ${added.limitLabel}.`,
-      effectiveDate: input.effectiveDate,
-      reason: input.reason,
-      lines: plan.entries,
-      netCents: plan.netCents,
-    });
-    const { emailId } = await fileDocument(tx, state, t, "endorsement", "Your policy was updated", pdf, deps);
-    return { transactionDisplayId: t.displayId, emailId };
+  return endorse(policyId, input, actorUserId, deps, {
+    type: "add_coverage",
+    effectiveDate: input.effectiveDate,
+    plan: (state) => ({ plan: planAddCoverage(state, input) }),
+    change: (_, plan) => {
+      const added = plan.newCoverages[0];
+      return `${RATING_V1[added.code].name} added from ${formatDate(added.effectiveDate)} to ${formatDate(added.endDate)}, limit ${added.limitLabel}.`;
+    },
   });
-  await sendQueuedEmail(emailId, deps);
-  return { transactionDisplayId };
 }
 
 export type CorrectionInput = { coverageId: string; newEffectiveDate: IsoDate };
@@ -281,7 +298,7 @@ export type CorrectionInput = { coverageId: string; newEffectiveDate: IsoDate };
  * opened before it. That is a changed policy (preview again), not a wrong coverage.
  */
 async function refuseReplaced(q: typeof db | Tx, policyId: string, coverageId: string) {
-  if (!UUID.test(coverageId)) return; // the engine refuses it as not live
+  if (!isUuid(coverageId)) return; // the engine refuses it as not live
   const [c] = await q
     .select({ replacedBy: coverages.supersededByTransactionId })
     .from(coverages)
@@ -300,35 +317,21 @@ export async function previewCorrection(policyId: string, input: CorrectionInput
  * one it corrects (the one that created the coverage being replaced). A credit stays on the policy.
  */
 export async function correctEffectiveDate(policyId: string, input: CorrectionInput & { reason: string; expectedNetCents: Cents }, actorUserId: string, deps: EmailDeps = {}) {
-  const { transactionDisplayId, emailId } = await db.transaction(async (tx) => {
-    const state = await lockAndLoad(tx, policyId);
-    await refuseReplaced(tx, policyId, input.coverageId); // read under the lock: a correction that just committed is seen
-    const plan = planCorrection(state, input); // refuses anything but a live Cyber coverage of this policy
-    if (plan.netCents !== input.expectedNetCents) throw new PolicyChangedError();
-    const [corrected] = await tx.select({ id: coverages.createdByTransactionId }).from(coverages).where(eq(coverages.id, input.coverageId));
-    const t = await insertTransaction(tx, state, {
-      type: "correct_effective_date",
-      effectiveDate: input.newEffectiveDate,
-      reason: input.reason,
-      actorUserId,
-      input,
-      correctsTransactionId: corrected.id,
-    });
-    await postPlan(tx, policyId, t.id, plan);
-    const old = state.coverages.find((c) => c.id === input.coverageId)!;
-    const pdf = await renderEndorsement({
-      head: head(state, t),
-      change: `${RATING_V1[old.code].name}'s effective date is corrected from ${formatDate(old.effectiveDate)} to ${formatDate(input.newEffectiveDate)}. Its charge is reversed and re-rated from the new date.`,
-      effectiveDate: input.newEffectiveDate,
-      reason: input.reason,
-      lines: plan.entries,
-      netCents: plan.netCents,
-    });
-    const { emailId } = await fileDocument(tx, state, t, "endorsement", "A correction to your policy", pdf, deps);
-    return { transactionDisplayId: t.displayId, emailId };
+  return endorse(policyId, input, actorUserId, deps, {
+    type: "correct_effective_date",
+    effectiveDate: input.newEffectiveDate,
+    subject: "A correction to your policy",
+    plan: async (state, tx) => {
+      await refuseReplaced(tx, policyId, input.coverageId); // read under the lock: a correction that just committed is seen
+      const plan = planCorrection(state, input); // refuses anything but a live Cyber coverage of this policy
+      const [corrected] = await tx.select({ id: coverages.createdByTransactionId }).from(coverages).where(eq(coverages.id, input.coverageId));
+      return { plan, correctsTransactionId: corrected.id };
+    },
+    change: (state) => {
+      const old = state.coverages.find((c) => c.id === input.coverageId)!;
+      return `${RATING_V1[old.code].name}'s effective date is corrected from ${formatDate(old.effectiveDate)} to ${formatDate(input.newEffectiveDate)}. Its charge is reversed and re-rated from the new date.`;
+    },
   });
-  await sendQueuedEmail(emailId, deps);
-  return { transactionDisplayId };
 }
 
 export type LimitChangeInput = { limit: GlLimit; effectiveDate: IsoDate };
@@ -341,26 +344,15 @@ export async function previewLimitChange(policyId: string, input: LimitChangeInp
 
 /** General Liability's limits from a date, under the policy lock; refuses if the net is not what the broker previewed. */
 export async function changeLimit(policyId: string, input: LimitChangeInput & { reason: string; expectedNetCents: Cents }, actorUserId: string, deps: EmailDeps = {}) {
-  const { transactionDisplayId, emailId } = await db.transaction(async (tx) => {
-    const state = await lockAndLoad(tx, policyId);
-    const plan = planLimitChange(state, input);
-    if (plan.netCents !== input.expectedNetCents) throw new PolicyChangedError();
-    const t = await insertTransaction(tx, state, { type: "change_limit", effectiveDate: input.effectiveDate, reason: input.reason, actorUserId, input });
-    await postPlan(tx, policyId, t.id, plan);
-    const changed = plan.newCoverages.at(-1)!;
-    const pdf = await renderEndorsement({
-      head: head(state, t),
-      change: `General Liability's limits change to ${GL_LIMITS[input.limit].limitLabel} from ${formatDate(changed.effectiveDate)} to ${formatDate(changed.endDate)}. That stretch's charge is reversed and re-billed: the old limit up to the change, the new one from it.`,
-      effectiveDate: input.effectiveDate,
-      reason: input.reason,
-      lines: plan.entries,
-      netCents: plan.netCents,
-    });
-    const { emailId } = await fileDocument(tx, state, t, "endorsement", "Your policy was updated", pdf, deps);
-    return { transactionDisplayId: t.displayId, emailId };
+  return endorse(policyId, input, actorUserId, deps, {
+    type: "change_limit",
+    effectiveDate: input.effectiveDate,
+    plan: (state) => ({ plan: planLimitChange(state, input) }),
+    change: (_, plan) => {
+      const changed = plan.newCoverages.at(-1)!;
+      return `General Liability's limits change to ${GL_LIMITS[input.limit].limitLabel} from ${formatDate(changed.effectiveDate)} to ${formatDate(changed.endDate)}. That stretch's charge is reversed and re-billed: the old limit up to the change, the new one from it.`;
+    },
   });
-  await sendQueuedEmail(emailId, deps);
-  return { transactionDisplayId };
 }
 
 export type RemoveCoverageInput = { code: CoverageCode; effectiveDate: IsoDate };
@@ -373,29 +365,18 @@ export async function previewRemoveCoverage(policyId: string, input: RemoveCover
 
 /** Take the Cyber add-on off from a date, under the policy lock; refuses if the net is not what the broker previewed. A credit waits for Refund credit. */
 export async function removeCoverage(policyId: string, input: RemoveCoverageInput & { reason: string; expectedNetCents: Cents }, actorUserId: string, deps: EmailDeps = {}) {
-  const { transactionDisplayId, emailId } = await db.transaction(async (tx) => {
-    const state = await lockAndLoad(tx, policyId);
-    const plan = planRemoveCoverage(state, input);
-    if (plan.netCents !== input.expectedNetCents) throw new PolicyChangedError();
-    const t = await insertTransaction(tx, state, { type: "remove_coverage", effectiveDate: input.effectiveDate, reason: input.reason, actorUserId, input });
-    await postPlan(tx, policyId, t.id, plan);
-    const { name } = RATING_V1[input.code];
-    const kept = plan.newCoverages[0];
-    const pdf = await renderEndorsement({
-      head: head(state, t),
-      change: kept
+  return endorse(policyId, input, actorUserId, deps, {
+    type: "remove_coverage",
+    effectiveDate: input.effectiveDate,
+    plan: (state) => ({ plan: planRemoveCoverage(state, input) }),
+    change: (_, plan) => {
+      const { name } = RATING_V1[input.code];
+      const kept = plan.newCoverages[0];
+      return kept
         ? `${name} is removed from ${formatDate(input.effectiveDate)}. Its charge is reversed and re-billed for the days it was in force, ${formatDate(kept.effectiveDate)} to ${formatDate(kept.endDate)}.`
-        : `${name} is removed before it starts. Its whole charge is taken back.`,
-      effectiveDate: input.effectiveDate,
-      reason: input.reason,
-      lines: plan.entries,
-      netCents: plan.netCents,
-    });
-    const { emailId } = await fileDocument(tx, state, t, "endorsement", "Your policy was updated", pdf, deps);
-    return { transactionDisplayId: t.displayId, emailId };
+        : `${name} is removed before it starts. Its whole charge is taken back.`;
+    },
   });
-  await sendQueuedEmail(emailId, deps);
-  return { transactionDisplayId };
 }
 
 const COVERAGE_ORDER = { GL: 0, CYBER: 1 } as const;
@@ -438,7 +419,9 @@ export async function cancelPolicy(
     await tx.update(policies).set({ status: "cancelled", cancelEffectiveDate: input.cancelDate }).where(eq(policies.id, policyId));
     await tx
       .update(coverages)
-      .set({ endDate: sql`greatest(${coverages.effectiveDate}, ${input.cancelDate}::date)` }) // one not started yet: zero days, never before its start
+      // Ends on the cancel date: never before its start (one not started yet gets zero days), never after its own end
+      // (a stretch a limit change closed, or a removed Cyber, already ended).
+      .set({ endDate: sql`least(${coverages.endDate}, greatest(${coverages.effectiveDate}, ${input.cancelDate}::date))` })
       .where(and(eq(coverages.policyId, policyId), isNull(coverages.supersededByTransactionId)));
     const rows = await createRefunds(tx, state, plan.refundCents, { actorUserId, transactionId: t.id });
     const paymentDisplayId = new Map(state.payments.map((p) => [p.id, p.displayId]));
@@ -460,7 +443,7 @@ export async function cancelPolicy(
 }
 
 export async function getPolicyWorkspace(policyId: string) {
-  if (!UUID.test(policyId)) return null;
+  if (!isUuid(policyId)) return null;
   const [row] = await db
     .select({ policy: policies, customer: customers })
     .from(policies)

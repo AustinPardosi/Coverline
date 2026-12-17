@@ -201,7 +201,7 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
                   re-rated from the new date to {formatDate(liveCyber.endDate)}. General Liability always starts on the term start.
                 </p>
                 <Field label="New effective date">
-                  <Input type="date" name="newEffectiveDate" min={policy.termStart} max={lastDay} defaultValue={correct?.effectiveDate} required />
+                  <Input type="date" name="newEffectiveDate" min={policy.termStart} max={dayBefore(liveCyber.endDate)} defaultValue={correct?.effectiveDate} required />
                 </Field>
                 <Field label="Reason">
                   <Input name="reason" required placeholder="e.g. Customer gave the wrong start date" defaultValue={correct?.reason} />

@@ -15,7 +15,7 @@
 [![Postgres](https://img.shields.io/badge/Postgres-Neon-4169e1?logo=postgresql&logoColor=white)](drizzle/)
 [![Stripe](https://img.shields.io/badge/Stripe-test_mode-635bff?logo=stripe&logoColor=white)](#integrations)
 [![Mailtrap](https://img.shields.io/badge/Mailtrap-Email_Sandbox-22d172)](#integrations)
-[![Tests](https://img.shields.io/badge/tests-253_passing-e8a33d?logo=vitest&logoColor=white)](#testing)
+[![Tests](https://img.shields.io/badge/tests-255_passing-e8a33d?logo=vitest&logoColor=white)](#testing)
 
 **[Live app](https://coverline-beta.vercel.app)** · **[Video](#try-it)** · **[Reviewer path](#reviewer-path-2-minutes)** · **[Decision log](docs/decision-log.md)** · **[Spec](docs/SPEC.md)**
 
@@ -166,7 +166,7 @@ Rule of thumb: every day earlier adds $5.00, and every day later takes $5.00 off
 - **Pay by card** with Stripe Checkout. The return page asks Stripe itself, so a late webhook never leaves the payment waiting
 - **Pay by bank** (US ACH), with pending shown honestly and never counted as paid. The page updates by itself when it clears or fails
 - **History** in plain words: what changed, why, and when it took effect vs when it was recorded
-- **Statement** in plain words, never internal codes, with a running balance. A charge replaced by a correction or a limit change stays on it, struck through and marked replaced. **Download statement (PDF)** gives the same lines, formulas and balances as of that moment
+- **Statement** in plain words, never internal codes, with a running balance. A charge replaced by a correction, a limit change or a removal stays on it, struck through and marked replaced. **Download statement (PDF)** gives the same lines, formulas and balances as of that moment
 - **"Why this amount?"** on every line: the formula in words
 - **Explain my bill** (AI): a short explanation that is checked against the statement before it is shown
 - **Documents:** declarations, endorsements and cancellation notice as PDFs, the same bytes that were emailed
@@ -473,7 +473,7 @@ Rules that matter are enforced as low in the stack as possible, so a bug in one 
 ```text
 src/domain/__tests__        84 tests   engine + money + earned premium: every golden number, exact to the cent
 src/lib/__tests__           16 tests   formatting (cents, signs, UTC dates, Stripe dashboard links)
-src/server/**/__tests__    153 tests   services on a real Postgres 18 (Docker); Stripe, Mailtrap and OpenRouter faked at the boundary
+src/server/**/__tests__    155 tests   services on a real Postgres 18 (Docker); Stripe, Mailtrap and OpenRouter faked at the boundary
 ```
 
 CI (GitHub Actions, `.github/workflows/ci.yml`) runs typecheck, lint and every test, services included on a Postgres 18 container, on each push to `main` and each pull request.
@@ -535,7 +535,7 @@ npm run dev                  # http://localhost:3000
 
 ```bash
 npm run test:db              # Postgres 18 in Docker on 127.0.0.1:54329, used only by the service tests
-npm test                     # 253 tests
+npm test                     # 255 tests
 npm run typecheck && npm run lint
 ```
 

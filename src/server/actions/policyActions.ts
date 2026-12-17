@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { GL_LIMITS, type GlLimit } from "@/domain/rating";
 import { requireRole } from "@/server/auth/guards";
 import { getStripe } from "@/server/integrations/stripe";
 import * as aiService from "@/server/services/aiService";
@@ -127,7 +128,7 @@ export async function correctEffectiveDate(policyId: string, formData: FormData)
   }
 }
 
-const LimitChangeInput = z.object({ limit: z.enum(["1M/2M", "2M/4M"], "Pick the new limits."), effectiveDate: day("Pick the date the new limits start.") });
+const LimitChangeInput = z.object({ limit: z.enum(Object.keys(GL_LIMITS) as [GlLimit], "Pick the new limits."), effectiveDate: day("Pick the date the new limits start.") });
 
 /** Preview: General Liability's stretch reversed and re-billed at the old and new limits, nothing written. */
 export async function previewLimitChange(policyId: string, formData: FormData): Promise<ActionResult<policyService.MoneyPreview>> {
@@ -155,7 +156,7 @@ export async function changeLimit(policyId: string, formData: FormData): Promise
   }
 }
 
-const RemoveCoverageInput = z.object({ code: z.enum(["GL", "CYBER"]), effectiveDate: day("Pick the date the coverage ends.") });
+const RemoveCoverageInput = z.object({ code: z.enum(["GL", "CYBER"], "Pick the coverage to remove."), effectiveDate: day("Pick the date the coverage ends.") });
 
 /** Preview: the add-on's charge reversed and re-billed for the days it was in force, nothing written. */
 export async function previewRemoveCoverage(policyId: string, formData: FormData): Promise<ActionResult<policyService.MoneyPreview>> {

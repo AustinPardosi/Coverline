@@ -422,6 +422,18 @@ describe("remove the Cyber add-on: the debrief scenario, fully paid", () => {
     expect(await pdfText(mailer.sent.at(-1)!.attachments[0].content as Buffer)).toContain("Cyber Liability is removed from Jul 1, 2027");
   });
 
+  it("a later cancellation leaves the removed Cyber ending Jul 1 and refunds the whole credit: GL returns 92000 more, 184000 refunded", async () => {
+    await remove("2027-07-01", -92000);
+    await cancelPolicy(policyId, { cancelDate: "2027-10-01", reason: "Closed", expectedNetCents: -92000, expectedRefundCents: 184000 }, brokerId, { stripe: fakeStripe() });
+
+    const ws = await workspace();
+    expect(ws.coverages.filter((c) => !c.supersededBy).map((c) => [c.code, c.effectiveDate, c.endDate])).toEqual([
+      ["GL", "2027-01-01", "2027-10-01"],
+      ["CYBER", "2027-03-01", "2027-07-01"],
+    ]);
+    expect(ws.refunds.map((r) => r.amountCents)).toEqual([184000]);
+  });
+
   it("refuses a stale net, General Liability, a date outside the term, and a cancelled policy", async () => {
     await expect(remove("2027-07-01", -91000)).rejects.toThrow(PolicyChangedError);
     await expect(removeCoverage(policyId, { code: "GL", effectiveDate: "2027-07-01", reason: "x", expectedNetCents: 0 }, brokerId)).rejects.toThrow(InvalidCoverageError);
@@ -454,6 +466,19 @@ describe("change General Liability's limits: the debrief scenario, fully paid", 
       newBalanceCents: 92000,
     });
     expect((await workspace()).timeline).toHaveLength(2);
+  });
+
+  it("a later cancellation ends only what was still running: $1M stays Jan 1 to Jul 1, $2M and Cyber end Oct 1", async () => {
+    await change("2M/4M", "2027-07-01", 92000);
+    // $2M stretch returns 276000 - 138000 (92 days), Cyber 153000 - 107000 (214 days), the finished $1M stretch nothing
+    await cancelPolicy(policyId, { cancelDate: "2027-10-01", reason: "Closed", expectedNetCents: -184000, expectedRefundCents: 92000 }, brokerId, { stripe: fakeStripe() });
+
+    const live = (await workspace()).coverages.filter((c) => !c.supersededBy).map((c) => [c.code, c.annualPremiumCents, c.effectiveDate, c.endDate]);
+    expect(live).toEqual([
+      ["GL", 365000, "2027-01-01", "2027-07-01"],
+      ["GL", 547500, "2027-07-01", "2027-10-01"],
+      ["CYBER", 182500, "2027-03-01", "2027-10-01"],
+    ]);
   });
 
   it("Confirm posts T3 and emails an endorsement naming the new limits; GL reads as two stretches and $920.00 is due", async () => {

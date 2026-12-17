@@ -28,6 +28,11 @@ function newCoverage(code: CoverageCode, annualPremiumCents: Cents, effectiveDat
   };
 }
 
+/** The same coverage row cut short to end on `to`: its premium, limits and rating version kept. */
+function endingOn(coverage: Coverage, to: IsoDate): NewCoverage {
+  return { ...newCoverage(coverage.code, coverage.annualPremiumCents, coverage.effectiveDate, to, coverage.limitLabel), ratingVersion: coverage.ratingVersion };
+}
+
 function requireActive(s: PolicyState) {
   if (s.policy.status !== "active") throw new PolicyNotActiveError("This policy is cancelled; it can no longer change.");
 }
@@ -86,8 +91,12 @@ export function planIssue(input: { termStart: IsoDate; includeCyber: boolean }):
 
 export function planAddCoverage(s: PolicyState, input: { code: CoverageCode; effectiveDate: IsoDate }): Plan {
   requireActive(s);
-  if (s.coverages.some((c) => c.code === input.code)) {
-    throw new InvalidCoverageError(`${RATING_V1[input.code].name} is already on this policy.`);
+  const endsOn = s.coverages.filter((c) => c.code === input.code).map((c) => c.endDate).sort().at(-1); // its last stretch's end
+  if (endsOn) {
+    const { name } = RATING_V1[input.code];
+    throw new InvalidCoverageError(
+      endsOn < s.policy.termEnd ? `${name} was removed from ${formatDay(endsOn)}; adding it back in the same term is not supported.` : `${name} is already on this policy.`,
+    );
   }
   requireInTerm(s, input.effectiveDate);
   const coverage = newCoverage(input.code, RATING_V1[input.code].annualCents, input.effectiveDate, s.policy.termEnd);
@@ -133,8 +142,7 @@ export function planLimitChange(s: PolicyState, input: { limit: GlLimit; effecti
   if (!coverage) throw new InvalidCoverageError(`General Liability is not in force on ${formatDay(at)}.`);
   if (coverage.limitLabel === option.limitLabel) throw new InvalidCoverageError(`General Liability already has ${option.limitLabel} on ${formatDay(at)}.`);
 
-  const before: NewCoverage[] =
-    coverage.effectiveDate < at ? [{ ...newCoverage("GL", coverage.annualPremiumCents, coverage.effectiveDate, at, coverage.limitLabel), ratingVersion: coverage.ratingVersion }] : [];
+  const before = coverage.effectiveDate < at ? [endingOn(coverage, at)] : [];
   const newCoverages = [...before, newCoverage("GL", option.annualCents, at, coverage.endDate, option.limitLabel)].map((c) => ({ ...c, ref: `new:GL:${c.effectiveDate}` })); // two GL rows: refs must differ
   const entries = [reversalOf(chargeOf(s, coverage), coverage.id), ...newCoverages.map((c) => charge(c, s.policy.termDays, true))];
   return { entries, newCoverages, supersedeCoverageIds: [coverage.id], netCents: sum(entries) };
@@ -154,10 +162,7 @@ export function planRemoveCoverage(s: PolicyState, input: { code: CoverageCode; 
   requireInTerm(s, input.effectiveDate);
   if (input.effectiveDate >= coverage.endDate) throw new InvalidDateError(`${name} already ends on ${formatDay(coverage.endDate)}.`);
 
-  const kept: NewCoverage[] =
-    coverage.effectiveDate < input.effectiveDate
-      ? [{ ...newCoverage(coverage.code, coverage.annualPremiumCents, coverage.effectiveDate, input.effectiveDate, coverage.limitLabel), ratingVersion: coverage.ratingVersion }]
-      : [];
+  const kept = coverage.effectiveDate < input.effectiveDate ? [endingOn(coverage, input.effectiveDate)] : [];
   const entries = [reversalOf(chargeOf(s, coverage), coverage.id), ...kept.map((c) => charge(c, s.policy.termDays))];
   return { entries, newCoverages: kept, supersedeCoverageIds: [coverage.id], netCents: sum(entries) };
 }

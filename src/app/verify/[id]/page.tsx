@@ -26,6 +26,13 @@ function CoverageTable({ caption, coverage }: { caption: string; coverage: Certi
             </TableRow>
           </TableHeader>
           <TableBody>
+            {coverage.length === 0 && (
+              <TableRow>
+                <TableCell colSpan={4} className="text-ink-muted">
+                  No coverage was in force for even a day: the policy was cancelled from its start.
+                </TableCell>
+              </TableRow>
+            )}
             {coverage.map((c) => (
               <TableRow key={`${c.code}:${c.effectiveDate}`}>
                 <TableCell className="font-medium">{c.name}</TableCell>
