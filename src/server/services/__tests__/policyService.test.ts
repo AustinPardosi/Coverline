@@ -5,7 +5,7 @@ import { EmailTakenError, InvalidCoverageError, InvalidDateError, NotFoundError,
 import { DEMO_PASSWORD } from "@/lib/demo";
 import { db } from "@/server/db/client";
 import { eq } from "drizzle-orm";
-import { policies, users } from "@/server/db/schema";
+import { ledgerEntries, policies, users } from "@/server/db/schema";
 import { truncateAll } from "@/server/db/truncate";
 import { handleStripeEvent, listIntegrationEvents } from "@/server/services/eventService";
 import { applyPaymentIntent, startBankPayment, startCardPayment } from "@/server/services/paymentService";
@@ -522,5 +522,35 @@ describe("listPolicies (broker home)", () => {
 
   it("is empty with zero KPIs before any policy exists", async () => {
     expect(await listPolicies()).toEqual({ rows: [], kpis: { activePolicies: 0, premiumCents: 0, totalDueCents: 0, totalCreditCents: 0 } });
+  });
+});
+
+describe("the ledger's database guards (they hold even if service code is wrong)", () => {
+  /** The Postgres error behind Drizzle's wrapper, or null if the statement went through. */
+  const refusal = (query: Promise<unknown>) => query.then(() => null, (error: { cause?: unknown }) => error.cause ?? error);
+  const again = (l: typeof ledgerEntries.$inferSelect) => ({
+    policyId: l.policyId, type: l.type, amountCents: l.amountCents, effectiveDate: l.effectiveDate, transactionId: l.transactionId,
+    coverageId: l.coverageId, paymentId: l.paymentId, reversesEntryId: l.reversesEntryId, calc: l.calc, description: l.description,
+  });
+
+  it("the append-only trigger refuses UPDATE and DELETE on ledger lines", async () => {
+    const policyId = await debriefScenario();
+    const mine = eq(ledgerEntries.policyId, policyId);
+
+    expect(await refusal(db.update(ledgerEntries).set({ description: "edited" }).where(mine))).toMatchObject({ message: "ledger_entries is append-only" });
+    expect(await refusal(db.delete(ledgerEntries).where(mine))).toMatchObject({ message: "ledger_entries is append-only" });
+    expect(await db.select().from(ledgerEntries).where(mine)).toHaveLength(3);
+  });
+
+  it("a coverage takes one charge, a payment posts one line, and a line is reversed once", async () => {
+    const policyId = await debriefScenario();
+    const cyber = (await getPolicyWorkspace(policyId))!.coverages.find((c) => c.code === "CYBER")!;
+    await correctEffectiveDate(policyId, { coverageId: cyber.id, newEffectiveDate: "2027-02-22", reason: "Customer gave the wrong start date", expectedNetCents: 3500 }, brokerId);
+    const lines = await db.select().from(ledgerEntries).where(eq(ledgerEntries.policyId, policyId));
+    const first = (type: string) => lines.find((l) => l.type === type)!;
+
+    expect(await refusal(db.insert(ledgerEntries).values(again(first("premium_charge"))))).toMatchObject({ code: "23505", constraint: "one_charge_per_coverage" });
+    expect(await refusal(db.insert(ledgerEntries).values(again(first("payment"))))).toMatchObject({ code: "23505", constraint: "one_line_per_payment" });
+    expect(await refusal(db.insert(ledgerEntries).values(again(first("premium_reversal"))))).toMatchObject({ code: "23505", constraint: "ledger_entries_reverses_entry_id_unique" });
   });
 });

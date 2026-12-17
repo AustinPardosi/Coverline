@@ -13,7 +13,7 @@ export function ReplayButton({ eventId }: { eventId: string }) {
       </Button>
       {state && (
         <span role="status" className={state.ok ? "text-xs text-muted-foreground" : "text-xs text-destructive"}>
-          {state.ok ? `Replayed: ${state.data.outcome.replace(/_/g, " ")}` : state.error.message}
+          {state.ok ? state.data.message : state.error.message}
         </span>
       )}
     </form>

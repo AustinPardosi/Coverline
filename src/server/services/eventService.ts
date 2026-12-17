@@ -93,6 +93,7 @@ export async function handleStripeEvent(event: StripeEventLike, deps: { stripe: 
           ? { refund: await deps.stripe.refunds.retrieve(objectId) }
           : null;
 
+    let duplicate = false;
     const outcome = await db.transaction(async (tx) => {
       const [row] = await tx
         .insert(integrationEvents)
@@ -102,7 +103,10 @@ export async function handleStripeEvent(event: StripeEventLike, deps: { stripe: 
           set: { deliveryCount: sql`${integrationEvents.deliveryCount} + 1`, lastReceivedAt: sql`now()` },
         })
         .returning({ id: integrationEvents.id, outcome: integrationEvents.outcome });
-      if (row.outcome && row.outcome !== "error") return row.outcome; // handled before
+      if (row.outcome && row.outcome !== "error") {
+        duplicate = true; // handled before: only the delivery was counted
+        return row.outcome;
+      }
 
       const result: { outcome: NonNullable<Event["outcome"]>; paymentId?: string | null; refundId?: string | null } = object?.intent
         ? await applyPaymentIntent(tx, object.intent)
@@ -117,7 +121,7 @@ export async function handleStripeEvent(event: StripeEventLike, deps: { stripe: 
         .where(eq(integrationEvents.id, row.id));
       return result.outcome;
     });
-    return { status: 200, outcome };
+    return duplicate ? { status: 200, outcome, duplicate } : { status: 200, outcome };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     console.error(`Stripe event ${event.id} (${event.type}) failed:`, error);
