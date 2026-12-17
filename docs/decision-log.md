@@ -2,6 +2,18 @@
 
 Newest at the top. Times are local (WIB, UTC+7). Entries marked "planning" were made on 2026-12-17 while writing the spec, before the 48-hour trial window started; their exact times were not recorded.
 
+## 2026-12-18 01:15 · A document is rendered inside its transaction
+The declarations PDF is rendered from the plan inside the T1 database transaction and stored in `documents.pdf` there, with its email row `queued`. So a document exists exactly when its transaction does, and it can only show that transaction's numbers. Rendering is in-process (no network), so the rule "no external calls inside a transaction" still holds; the email goes out after commit. Rendering adds a few milliseconds to each issue.
+
+## 2026-12-18 01:15 · Resend reuses the email row
+The spec names the action `resendDocument(documentId)`. "Resend" sits on a failed email, so it takes the email's ID and sends that same row again with the stored PDF: `failed` → `queued` (a compare-and-set, so a double click sends once) → `sent` or `failed`. Every attempt has its own row in the integration log, so the earlier failure is not lost.
+
+## 2026-12-18 01:15 · Each "Check emails" read is its own log row
+A read is logged under `<transaction ID>:read:<uuid>` with the messages Mailtrap returned, instead of sharing one key per transaction (which would show as "sent n times"). A failed read is logged with its error and the action says Mailtrap did not answer.
+
+## 2026-12-18 01:15 · PDFs use the built-in Helvetica
+No font file is embedded. Built-in Helvetica only covers WinAnsi characters, so PDFs must not use the "−" minus sign that `formatMoney` puts on negative amounts; a cancellation notice writes a returned amount as a positive figure with words ("returned"). Hyphenation is off so limits wrap at spaces.
+
 ## 2026-12-18 00:53 · A cancelled coverage ends on the cancel date, never before its start
 Cancelling sets each live coverage's end date to the cancel date. A coverage that had not started yet (Cyber from Mar 1, cancelled Feb 1) would then end before it starts, so its end date is the later of its start and the cancel date: zero days covered, matching its full return premium.
 
