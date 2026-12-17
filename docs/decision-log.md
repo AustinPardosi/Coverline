@@ -2,6 +2,12 @@
 
 Newest at the top. Times are local (WIB, UTC+7). Entries marked "planning" were made on 2026-12-17 while writing the spec, before the 48-hour trial window started; their exact times were not recorded.
 
+## 2026-12-18 00:53 · A cancelled coverage ends on the cancel date, never before its start
+Cancelling sets each live coverage's end date to the cancel date. A coverage that had not started yet (Cyber from Mar 1, cancelled Feb 1) would then end before it starts, so its end date is the later of its start and the cancel date: zero days covered, matching its full return premium.
+
+## 2026-12-18 00:53 · The timeline's net counts premium lines only
+The refund that a cancellation starts posts its `refund` line linked to the cancellation transaction, so the trace drawer can show which cancellation it came from. The timeline's "net" for a transaction is the premium change (charges, reversals, return premiums), so it leaves that refund line out; otherwise a fully refunded cancellation would show a net of $0.00.
+
 ## 2026-12-18 00:36 · Service tests on a local Docker Postgres
 Replaces the 21:52 entry below. The Neon `test` branch is in London (eu-west-2): about 180 ms a query from Indonesia, and the service tests make thousands of sequential queries, so a full `npm test` took 9 to 16 minutes and a dropped connection failed tests that had nothing wrong with them. The service tests now run on Postgres 18 (Neon's major version) in a Docker container from `compose.yaml`, data in memory, bound to 127.0.0.1 only: `npm run test:db`, then `npm test` migrates it and truncates it between tests as before. A full run takes about 6 seconds. Dev and production stay on Neon; the Neon `test` branch is kept, its URL commented out in `.env.local`, as the fallback.
 
