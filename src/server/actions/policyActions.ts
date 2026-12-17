@@ -149,6 +149,7 @@ export async function changeLimit(policyId: string, formData: FormData): Promise
   if (!input.success) return invalid(input.error);
   try {
     const data = await policyService.changeLimit(policyId, input.data, session.userId);
+    await linkSuggestion(formData, policyId, data.transactionDisplayId, { effectiveDate: input.data.effectiveDate, reason: input.data.reason });
     revalidatePath(`/broker/policies/${policyId}`);
     return { ok: true, data };
   } catch (error) {
@@ -177,6 +178,7 @@ export async function removeCoverage(policyId: string, formData: FormData): Prom
   if (!input.success) return invalid(input.error);
   try {
     const data = await policyService.removeCoverage(policyId, input.data, session.userId);
+    await linkSuggestion(formData, policyId, data.transactionDisplayId, { effectiveDate: input.data.effectiveDate, reason: input.data.reason });
     revalidatePath(`/broker/policies/${policyId}`);
     return { ok: true, data };
   } catch (error) {

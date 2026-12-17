@@ -8,7 +8,7 @@ import { truncateAll } from "@/server/db/truncate";
 import type { AiClient, JsonRequest } from "@/server/integrations/openrouter";
 import { explainBill, getOpenSuggestion, recordConfirmation, suggestFromNote } from "@/server/services/aiService";
 import { listIntegrationEvents } from "@/server/services/eventService";
-import { correctEffectiveDate, getPolicyWorkspace, previewCorrection } from "@/server/services/policyService";
+import { correctEffectiveDate, getPolicyWorkspace, previewCorrection, previewLimitChange, previewRemoveCoverage } from "@/server/services/policyService";
 import { createScenarioPolicy } from "@/server/services/scenarioService";
 import { seedDemoPeople } from "@/server/test/demoPeople";
 import { fakeStripe } from "@/server/test/fakeStripe";
@@ -17,6 +17,7 @@ const NOTE = "Acme confirmed Cyber actually started on Feb 22, see signed applic
 const GOOD = {
   action: "correct_effective_date",
   coverage: "CYBER",
+  limit: null,
   effectiveDate: "2027-02-22",
   reason: "Start date was Feb 22 per signed application",
   evidenceQuote: "Cyber actually started on Feb 22",
@@ -56,7 +57,7 @@ describe("suggestFromNote", () => {
 
     expect(result).toEqual({
       status: "suggested",
-      suggestion: { id: expect.any(String), action: "correct_effective_date", coverage: "CYBER", effectiveDate: "2027-02-22", reason: GOOD.reason, evidenceQuote: GOOD.evidenceQuote, confidence: "high" },
+      suggestion: { id: expect.any(String), action: "correct_effective_date", coverage: "CYBER", limit: null, effectiveDate: "2027-02-22", reason: GOOD.reason, evidenceQuote: GOOD.evidenceQuote, confidence: "high" },
     });
     const cyber = (await getPolicyWorkspace(policyId))!.coverages.find((c) => c.code === "CYBER" && !c.supersededBy)!;
     expect((await previewCorrection(policyId, { coverageId: cyber.id, newEffectiveDate: "2027-02-22" })).netCents).toBe(3500);
@@ -65,16 +66,34 @@ describe("suggestFromNote", () => {
     expect((await logged())[0].latencyMs).toBeGreaterThanOrEqual(0);
   });
 
+  it("turns a contract that needs higher limits into a General Liability limit change from Jul 1 that previews at +$920.00", async () => {
+    const note = "Our new enterprise customer requires $2M per occurrence starting July 1.";
+    const reply = { ...GOOD, action: "change_limit", coverage: "GL", limit: "2M/4M", effectiveDate: "2027-07-01", reason: "New customer contract requires higher limits", evidenceQuote: "requires $2M per occurrence starting July 1" };
+    const result = await suggestFromNote(policyId, note, brokerId, { ai: fakeAi(reply) });
+
+    expect(result).toMatchObject({ status: "suggested", suggestion: { action: "change_limit", coverage: "GL", limit: "2M/4M", effectiveDate: "2027-07-01" } });
+    expect((await previewLimitChange(policyId, { limit: "2M/4M", effectiveDate: "2027-07-01" })).netCents).toBe(92000);
+  });
+
+  it("turns a customer dropping Cyber into a removal from Jul 1 that previews at -$920.00", async () => {
+    const note = "We stopped storing customer data, please drop the Cyber cover from July 1.";
+    const reply = { ...GOOD, action: "remove_coverage", effectiveDate: "2027-07-01", reason: "Customer no longer stores customer data", evidenceQuote: "drop the Cyber cover from July 1" };
+    const result = await suggestFromNote(policyId, note, brokerId, { ai: fakeAi(reply) });
+
+    expect(result).toMatchObject({ status: "suggested", suggestion: { action: "remove_coverage", coverage: "CYBER", limit: null, effectiveDate: "2027-07-01" } });
+    expect((await previewRemoveCoverage(policyId, { code: "CYBER", effectiveDate: "2027-07-01" })).netCents).toBe(-92000);
+  });
+
   it("asks with the term, the live coverages and the note, under a strict schema, and tells the model it never calculates", async () => {
     const ai = fakeAi(GOOD);
     await suggestFromNote(policyId, NOTE, brokerId, { ai });
 
     const [request] = ai.requests;
     expect(request.name).toBe("email_to_action");
-    expect(request.schema).toMatchObject({ type: "object", additionalProperties: false, required: ["action", "coverage", "effectiveDate", "reason", "evidenceQuote", "confidence"] });
+    expect(request.schema).toMatchObject({ type: "object", additionalProperties: false, required: ["action", "coverage", "limit", "effectiveDate", "reason", "evidenceQuote", "confidence"] });
     expect(request.system).toContain("You never calculate amounts.");
     expect(request.user).toContain("Policy term: 2027-01-01 to 2028-01-01");
-    expect(request.user).toContain("GL (General Liability) from 2027-01-01; CYBER (Cyber Liability) from 2027-03-01");
+    expect(request.user).toContain("GL (General Liability, $1M per occurrence, $2M aggregate) from 2027-01-01 to 2028-01-01; CYBER (Cyber Liability, $1M aggregate) from 2027-03-01 to 2028-01-01");
     expect(request.user).toContain(`Note:\n${NOTE}`);
   });
 
@@ -86,6 +105,8 @@ describe("suggestFromNote", () => {
     ["no date", { effectiveDate: null }, "Couldn't tell what to do: the note gives no date."],
     ["a General Liability correction", { coverage: "GL" }, "Couldn't tell what to do: only Cyber's effective date can be corrected."],
     ["adding a coverage that is already live", { action: "add_coverage" }, "Couldn't tell what to do: Cyber Liability is already on the policy."],
+    ["removing General Liability", { action: "remove_coverage", coverage: "GL" }, "Couldn't tell what to do: only Cyber can be removed; to end General Liability, cancel the policy."],
+    ["a limit change that names no limits", { action: "change_limit", coverage: "GL", limit: null }, "Couldn't tell what to do: the note gives no new limits."],
   ])("refuses %s, shows why and logs it as rejected", async (_, change, message) => {
     expect(await suggestFromNote(policyId, NOTE, brokerId, { ai: fakeAi({ ...GOOD, ...change }) })).toEqual({ status: "unclear", message });
     expect(await logged()).toMatchObject([{ status: "rejected", output: { ...GOOD, ...change } }]);

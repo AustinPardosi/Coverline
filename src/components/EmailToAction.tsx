@@ -21,8 +21,9 @@ export function EmailToAction({ policyId }: { policyId: string }) {
           </span>
           <span className="text-sm text-ink-muted">
             Paste a customer&apos;s email or call note. AI can pre-fill <strong className="font-medium text-ink">Add coverage</strong>,{" "}
-            <strong className="font-medium text-ink">Correct effective date</strong> or <strong className="font-medium text-ink">Cancel policy</strong>; for anything
-            else, use the buttons above. You still preview and confirm.
+            <strong className="font-medium text-ink">Correct effective date</strong>, <strong className="font-medium text-ink">Remove Cyber</strong>,{" "}
+            <strong className="font-medium text-ink">Change limits</strong> or <strong className="font-medium text-ink">Cancel policy</strong>; renewals and refunds
+            use the buttons above. You still preview and confirm.
           </span>
         </span>
         <textarea

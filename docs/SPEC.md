@@ -623,8 +623,9 @@ Two small AI helpers make Coverline AI-native without letting a model touch mone
 
 ```json
 {
-  "action": "add_coverage | correct_effective_date | cancel_policy | none",
+  "action": "add_coverage | correct_effective_date | change_limit | remove_coverage | cancel_policy | none",
   "coverage": "GL | CYBER | null",
+  "limit": "1M/2M | 2M/4M | null",
   "effectiveDate": "YYYY-MM-DD or null",
   "reason": "short reason for the timeline",
   "evidenceQuote": "exact words copied from the note",
@@ -632,7 +633,7 @@ Two small AI helpers make Coverline AI-native without letting a model touch mone
 }
 ```
 
-The prompt gets the policy term, the live coverages with their dates and today’s date, and is told: “You draft actions for a broker. You never calculate amounts.” `none` or `low` confidence shows “Couldn’t tell what to do” next to the note.
+The prompt gets the policy term, the live coverages with their limits and dates and today’s date, and is told: “You draft actions for a broker. You never calculate amounts.” `none` or `low` confidence shows “Couldn’t tell what to do” next to the note.
 
 **Logging (twelfth table)**
 

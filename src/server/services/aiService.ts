@@ -4,7 +4,7 @@
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { AiUnavailableError, NotFoundError, PolicyNotActiveError } from "@/domain/errors";
-import { RATING_V1 } from "@/domain/rating";
+import { GL_LIMITS, RATING_V1, type GlLimit } from "@/domain/rating";
 import { formatDate, formatMoney } from "@/lib/format";
 import { db } from "@/server/db/client";
 import { logOutbound } from "./eventService";
@@ -13,7 +13,8 @@ import { getAi, type AiClient } from "@/server/integrations/openrouter";
 import { getPolicyWorkspace, type PolicyWorkspace } from "./policyService";
 import { traceStatement } from "./traceService";
 
-const ACTIONS = ["add_coverage", "correct_effective_date", "cancel_policy", "none"] as const;
+const ACTIONS = ["add_coverage", "correct_effective_date", "change_limit", "remove_coverage", "cancel_policy", "none"] as const;
+const LIMITS = Object.keys(GL_LIMITS) as [GlLimit, ...GlLimit[]];
 
 // Strict mode: every property required, no others; nullable fields use a type array.
 const SCHEMA = {
@@ -21,18 +22,20 @@ const SCHEMA = {
   properties: {
     action: { type: "string", enum: ACTIONS },
     coverage: { type: ["string", "null"], enum: ["GL", "CYBER", null] },
+    limit: { type: ["string", "null"], enum: [...LIMITS, null], description: "new General Liability limits, per occurrence/aggregate" },
     effectiveDate: { type: ["string", "null"], description: "YYYY-MM-DD" },
     reason: { type: "string", description: "short reason for the policy timeline" },
     evidenceQuote: { type: "string", description: "exact words copied from the note" },
     confidence: { type: "string", enum: ["high", "medium", "low"] },
   },
-  required: ["action", "coverage", "effectiveDate", "reason", "evidenceQuote", "confidence"],
+  required: ["action", "coverage", "limit", "effectiveDate", "reason", "evidenceQuote", "confidence"],
   additionalProperties: false,
 };
 
 const Reply = z.object({
   action: z.enum(ACTIONS),
   coverage: z.enum(["GL", "CYBER"]).nullable(),
+  limit: z.enum(LIMITS).nullable(),
   effectiveDate: z.iso.date().nullable(),
   reason: z.string(),
   evidenceQuote: z.string(),
@@ -45,11 +48,13 @@ const SYSTEM = [
   "Actions:",
   "- correct_effective_date: a coverage already on the policy should have started on a different date (only CYBER can be corrected).",
   "- add_coverage: the customer wants a coverage the policy does not have yet, from a date.",
+  "- change_limit: General Liability's limits should change from a date; limit is the new limits (1M/2M = $1M per occurrence, $2M aggregate; 2M/4M = $2M per occurrence, $4M aggregate).",
+  "- remove_coverage: the customer wants to drop a coverage but keep the policy, from a date (only CYBER can be removed).",
   "- cancel_policy: the customer wants to cancel the whole policy from a date.",
   "- none: the note asks for none of these, or you cannot tell.",
   "effectiveDate is YYYY-MM-DD inside the policy term; give a date without a year the year that puts it inside the term.",
   "evidenceQuote: the words from the note you relied on, copied exactly.",
-  "reason: one short sentence in plain words for the policy timeline, which the customer also reads; no coverage codes and no YYYY-MM-DD dates.",
+  "reason: why, in one short sentence for the policy timeline, which the customer also reads; written as a record about the customer in the third person, starting with \"Customer\", never addressed to anyone; no coverage codes and no YYYY-MM-DD dates.",
   "confidence: high only when the note plainly states the action and the date.",
 ].join("\n");
 
@@ -57,6 +62,7 @@ export type Suggestion = {
   id: string;
   action: Exclude<Reply["action"], "none">;
   coverage: Reply["coverage"];
+  limit: Reply["limit"];
   effectiveDate: string;
   reason: string;
   evidenceQuote: string;
@@ -104,10 +110,10 @@ function refusal(r: Reply, note: string, ws: PolicyWorkspace): string | undefine
   const { termStart, termEnd } = ws.policy;
   if (r.effectiveDate < termStart || r.effectiveDate >= termEnd) return `${formatDate(r.effectiveDate)} is outside the term`;
   const live = ws.coverages.filter((c) => !c.supersededBy);
-  if (r.action === "correct_effective_date") {
-    if (r.coverage !== "CYBER") return "only Cyber's effective date can be corrected";
-    if (!live.some((c) => c.code === "CYBER")) return "Cyber Liability is not on the policy";
-  }
+  if (r.action === "correct_effective_date" && r.coverage !== "CYBER") return "only Cyber's effective date can be corrected";
+  if (r.action === "remove_coverage" && r.coverage !== "CYBER") return "only Cyber can be removed; to end General Liability, cancel the policy";
+  if ((r.action === "correct_effective_date" || r.action === "remove_coverage") && !live.some((c) => c.code === "CYBER")) return "Cyber Liability is not on the policy";
+  if (r.action === "change_limit" && !r.limit) return "the note gives no new limits";
   if (r.action === "add_coverage") {
     if (!r.coverage) return "the note names no coverage";
     if (live.some((c) => c.code === r.coverage)) return `${RATING_V1[r.coverage].name} is already on the policy`;
@@ -119,6 +125,7 @@ const view = (id: string, r: Reply): Suggestion => ({
   id,
   action: r.action as Suggestion["action"],
   coverage: r.coverage,
+  limit: r.limit,
   effectiveDate: r.effectiveDate!,
   reason: r.reason,
   evidenceQuote: r.evidenceQuote,
@@ -139,7 +146,7 @@ export async function suggestFromNote(
 
   const coverages = ws.coverages
     .filter((c) => !c.supersededBy)
-    .map((c) => `${c.code} (${c.name}) from ${c.effectiveDate}`)
+    .map((c) => `${c.code} (${c.name}, ${c.limitLabel}) from ${c.effectiveDate} to ${c.endDate}`)
     .join("; ");
   const today = new Date().toISOString().slice(0, 10);
   const user = `Policy term: ${ws.policy.termStart} to ${ws.policy.termEnd} (the end date is not covered). Today: ${today}.\nCoverages on the policy: ${coverages}.\n\nNote:\n${note}`;

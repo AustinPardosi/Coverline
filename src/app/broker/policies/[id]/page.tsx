@@ -81,7 +81,7 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
   const aiOn = !cancelled && getAi() !== null; // no OpenRouter key: no Email to action
   const suggestion = aiOn && typeof suggestionId === "string" ? await getOpenSuggestion(suggestionId, policy.id) : null;
   const suggested = (action: Suggestion["action"]) => (suggestion?.action === action ? suggestion : null);
-  const [add, correct, cancel] = [suggested("add_coverage"), suggested("correct_effective_date"), suggested("cancel_policy")];
+  const [add, correct, limits, remove, cancel] = (["add_coverage", "correct_effective_date", "change_limit", "remove_coverage", "cancel_policy"] as const).map(suggested);
   const balance = balanceTone(ws.balanceCents);
 
   return (
@@ -226,7 +226,8 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
             )}
             {!cancelled && liveCyber && (
               <MoneyDialog
-                key="remove"
+                key={remove?.id ?? "remove"}
+                defaultOpen={Boolean(remove)}
                 trigger={
                   <>
                     <CircleMinus />
@@ -238,6 +239,7 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
                 preview={previewRemoveCoverage.bind(null, policy.id)}
                 confirm={removeCoverage.bind(null, policy.id)}
               >
+                {remove && <FromAi suggestion={remove} />}
                 <input type="hidden" name="code" value="CYBER" />
                 <p className="text-sm">
                   {liveCyber.name} runs from <strong className="font-semibold">{formatDate(liveCyber.effectiveDate)}</strong> to{" "}
@@ -245,16 +247,17 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
                   back in full on or before its start. A credit waits for Refund credit. To remove General Liability, cancel the policy.
                 </p>
                 <Field label="Ends on" hint={`Inside the term, before ${formatDate(liveCyber.endDate)}.`}>
-                  <Input type="date" name="effectiveDate" min={policy.termStart} max={dayBefore(liveCyber.endDate)} required />
+                  <Input type="date" name="effectiveDate" min={policy.termStart} max={dayBefore(liveCyber.endDate)} defaultValue={remove?.effectiveDate} required />
                 </Field>
                 <Field label="Reason">
-                  <Input name="reason" required placeholder="e.g. Customer no longer stores customer data" />
+                  <Input name="reason" required placeholder="e.g. Customer no longer stores customer data" defaultValue={remove?.reason} />
                 </Field>
               </MoneyDialog>
             )}
             {!cancelled && (
               <MoneyDialog
-                key="limits"
+                key={limits?.id ?? "limits"}
+                defaultOpen={Boolean(limits)}
                 trigger={
                   <>
                     <Scale />
@@ -266,6 +269,7 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
                 preview={previewLimitChange.bind(null, policy.id)}
                 confirm={changeLimit.bind(null, policy.id)}
               >
+                {limits && <FromAi suggestion={limits} />}
                 <div className="space-y-1 text-sm">
                   {liveGl.map((c) => (
                     <p key={c.id}>
@@ -278,7 +282,7 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
                   </p>
                 </div>
                 <Field label="New limits">
-                  <select name="limit" defaultValue={liveGl.at(-1)?.limitLabel === GL_LIMITS["2M/4M"].limitLabel ? "1M/2M" : "2M/4M"} className="h-9 w-full rounded-sm border border-line-strong bg-surface px-2.5 text-sm">
+                  <select name="limit" defaultValue={limits?.limit ?? (liveGl.at(-1)?.limitLabel === GL_LIMITS["2M/4M"].limitLabel ? "1M/2M" : "2M/4M")} className="h-9 w-full rounded-sm border border-line-strong bg-surface px-2.5 text-sm">
                     {Object.entries(GL_LIMITS).map(([key, o]) => (
                       <option key={key} value={key}>
                         {o.limitLabel}, {formatMoney(o.annualCents)} a year
@@ -287,10 +291,10 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
                   </select>
                 </Field>
                 <Field label="Effective date" hint={`Inside the term, ${formatDate(policy.termStart)} to ${formatDate(policy.termEnd)}.`}>
-                  <Input type="date" name="effectiveDate" min={policy.termStart} max={lastDay} required />
+                  <Input type="date" name="effectiveDate" min={policy.termStart} max={lastDay} defaultValue={limits?.effectiveDate} required />
                 </Field>
                 <Field label="Reason">
-                  <Input name="reason" required placeholder="e.g. Customer's new contract requires $2M per occurrence" />
+                  <Input name="reason" required placeholder="e.g. Customer's new contract requires $2M per occurrence" defaultValue={limits?.reason} />
                 </Field>
               </MoneyDialog>
             )}
