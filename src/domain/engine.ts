@@ -1,0 +1,185 @@
+// The policy engine: pure functions from policy state to a plan. No database, network, clock or env.
+// Preview and Confirm call the same function, so the broker sees exactly what will post.
+import { daysBetween, formatDay, termEnd } from "./dates";
+import { InvalidCoverageError, InvalidDateError, PendingPaymentError, PolicyNotActiveError, SameDateError } from "./errors";
+import { proRata } from "./money";
+import { RATING_V1, RATING_VERSION } from "./rating";
+import type { Coverage, CoverageCode, Cents, IsoDate, LedgerEntry, NewCoverage, Plan, PlannedEntry, PolicyState, Refund, StatementRow } from "./types";
+
+const sum = (entries: { amountCents: Cents }[]) => entries.reduce((total, e) => total + e.amountCents, 0);
+const later = (a: IsoDate, b: IsoDate) => (a > b ? a : b);
+const earlier = (a: IsoDate, b: IsoDate) => (a < b ? a : b);
+
+/** Credit minus refunds already on their way back, so money is never refunded twice. */
+function refundable(balanceCents: Cents, refunds: Refund[]): Cents {
+  const pending = sum(refunds.filter((r) => r.status === "pending"));
+  return Math.max(0, -balanceCents - pending);
+}
+
+function newCoverage(code: CoverageCode, annualPremiumCents: Cents, effectiveDate: IsoDate, endDate: IsoDate): NewCoverage {
+  return {
+    ref: `new:${code}`,
+    code,
+    limitLabel: RATING_V1[code].limitLabel,
+    annualPremiumCents,
+    ratingVersion: RATING_VERSION,
+    effectiveDate,
+    endDate,
+  };
+}
+
+function requireActive(s: PolicyState) {
+  if (s.policy.status !== "active") throw new PolicyNotActiveError("This policy is cancelled; it can no longer change.");
+}
+
+/** On or after the term start and before the term end. */
+function requireInTerm(s: PolicyState, date: IsoDate) {
+  const { termStart, termEnd } = s.policy;
+  daysBetween(termStart, date); // throws InvalidDateError on a malformed date
+  if (date < termStart || date >= termEnd) {
+    throw new InvalidDateError(`${formatDay(date)} is outside the term (${formatDay(termStart)} to ${formatDay(termEnd)}).`);
+  }
+}
+
+/** A coverage row has exactly one charge (a partial unique index enforces it). */
+function chargeOf(s: PolicyState, coverage: Coverage) {
+  const line = s.entries.find((e) => e.type === "premium_charge" && e.coverageId === coverage.id);
+  if (!line?.calc) throw new Error(`Coverage ${coverage.id} has no charge line with its calc`);
+  return { ...line, calc: line.calc };
+}
+
+/** The one charge of a coverage row: its pro-rata share of the term. */
+function charge(coverage: NewCoverage, termDays: number): PlannedEntry {
+  const { code, annualPremiumCents, effectiveDate: from, endDate: to } = coverage;
+  const coveredDays = daysBetween(from, to);
+  return {
+    type: "premium_charge",
+    amountCents: proRata(annualPremiumCents, coveredDays, termDays),
+    effectiveDate: from,
+    coverageRef: coverage.ref,
+    calc: { annualPremiumCents, coveredDays, termDays, from, to },
+    description: `${RATING_V1[code].name} premium, ${formatDay(from)} to ${formatDay(to)} (${coveredDays} days)`,
+  };
+}
+
+export function planIssue(input: { termStart: IsoDate; includeCyber: boolean }): Plan & { termEnd: IsoDate; termDays: number } {
+  const end = termEnd(input.termStart);
+  const termDays = daysBetween(input.termStart, end);
+  const codes: CoverageCode[] = input.includeCyber ? ["GL", "CYBER"] : ["GL"];
+  const newCoverages = codes.map((code) => newCoverage(code, RATING_V1[code].annualCents, input.termStart, end));
+  const entries = newCoverages.map((c) => charge(c, termDays));
+  return { entries, newCoverages, supersedeCoverageIds: [], netCents: sum(entries), termEnd: end, termDays };
+}
+
+export function planAddCoverage(s: PolicyState, input: { code: CoverageCode; effectiveDate: IsoDate }): Plan {
+  requireActive(s);
+  if (s.coverages.some((c) => c.code === input.code)) {
+    throw new InvalidCoverageError(`${RATING_V1[input.code].name} is already on this policy.`);
+  }
+  requireInTerm(s, input.effectiveDate);
+  const coverage = newCoverage(input.code, RATING_V1[input.code].annualCents, input.effectiveDate, s.policy.termEnd);
+  const entries = [charge(coverage, s.policy.termDays)];
+  return { entries, newCoverages: [coverage], supersedeCoverageIds: [], netCents: sum(entries) };
+}
+
+/** Correct the Cyber add-on's effective date: reverse its one charge, replace the row, charge the new dates. */
+export function planCorrection(s: PolicyState, input: { coverageId: string; newEffectiveDate: IsoDate }): Plan {
+  requireActive(s);
+  const coverage = s.coverages.find((c) => c.id === input.coverageId);
+  if (!coverage) throw new InvalidCoverageError("That coverage is not live on this policy.");
+  if (coverage.code !== "CYBER") {
+    throw new InvalidCoverageError("Only the Cyber add-on's effective date can be corrected; General Liability starts on the term start.");
+  }
+  requireInTerm(s, input.newEffectiveDate);
+  if (input.newEffectiveDate === coverage.effectiveDate) {
+    throw new SameDateError(`Cyber Liability already starts on ${formatDay(coverage.effectiveDate)}.`);
+  }
+
+  const old = chargeOf(s, coverage);
+  const reversal: PlannedEntry = {
+    type: "premium_reversal",
+    amountCents: -old.amountCents,
+    effectiveDate: old.effectiveDate,
+    coverageRef: coverage.id,
+    reversesEntryId: old.id,
+    calc: old.calc,
+    description: `Reversal of ${old.displayId}: ${old.description}`,
+  };
+  const replacement = newCoverage(coverage.code, coverage.annualPremiumCents, input.newEffectiveDate, coverage.endDate);
+  const entries = [reversal, charge(replacement, s.policy.termDays)];
+  return { entries, newCoverages: [replacement], supersedeCoverageIds: [coverage.id], netCents: sum(entries) };
+}
+
+/**
+ * Pro-rata cancellation, no penalty. Each live coverage returns charged - earned, where
+ * earned = proRata(annual, used days, term days), so charged - returned = earned to the cent.
+ * The policy is cancelled once this posts, whatever the cancel date.
+ */
+export function planCancellation(s: PolicyState, input: { cancelDate: IsoDate }): Plan & { refundCents: Cents } {
+  requireActive(s);
+  const pending = s.payments.find((p) => p.status === "pending");
+  if (pending) throw new PendingPaymentError(`Wait for ${pending.displayId} to settle before cancelling.`);
+  requireInTerm(s, input.cancelDate);
+
+  const { termDays } = s.policy;
+  const entries = s.coverages.map((coverage): PlannedEntry => {
+    const { code, annualPremiumCents, effectiveDate: from, endDate } = coverage;
+    const chargedCents = chargeOf(s, coverage).amountCents;
+    const to = later(from, earlier(input.cancelDate, endDate)); // used days floored at 0
+    const coveredDays = daysBetween(from, to);
+    const earned = proRata(annualPremiumCents, coveredDays, termDays);
+    const unusedFrom = later(input.cancelDate, from);
+    return {
+      type: "return_premium",
+      amountCents: -(chargedCents - earned),
+      effectiveDate: input.cancelDate,
+      coverageRef: coverage.id,
+      calc: { annualPremiumCents, coveredDays, termDays, from, to, chargedCents },
+      description: `${RATING_V1[code].name} return premium, ${formatDay(unusedFrom)} to ${formatDay(endDate)} (${daysBetween(unusedFrom, endDate)} unused days)`,
+    };
+  }).filter((e) => e.amountCents !== 0); // nothing to return: no line (the ledger refuses a zero amount)
+
+  const netCents = sum(entries);
+  const refundCents = refundable(sum(s.entries) + netCents, s.refunds);
+  return { entries, newCoverages: [], supersedeCoverageIds: [], netCents, refundCents };
+}
+
+/** Credit minus refunds still pending: what "Refund credit" may send back. */
+export function refundableCreditCents(s: PolicyState): Cents {
+  return refundable(sum(s.entries), s.refunds);
+}
+
+/**
+ * Split a refund across succeeded payments, largest unrefunded amount first, one slice per payment.
+ * A payment's unrefunded amount = its amount - its pending and succeeded refunds (failed ones give it back).
+ */
+export function planRefundAllocation(s: PolicyState, amountCents: Cents): { paymentId: string; amountCents: Cents }[] {
+  const unrefunded = s.payments
+    .filter((p) => p.status === "succeeded")
+    .map((p) => ({
+      paymentId: p.id,
+      amountCents: p.amountCents - sum(s.refunds.filter((r) => r.paymentId === p.id && (r.status === "pending" || r.status === "succeeded"))),
+    }))
+    .filter((p) => p.amountCents > 0)
+    .sort((a, b) => b.amountCents - a.amountCents); // stable: ties keep payment order
+
+  const total = sum(unrefunded);
+  if (amountCents > total) throw new Error(`Cannot refund ${amountCents}: only ${total} is refundable from succeeded payments.`);
+
+  const slices: { paymentId: string; amountCents: Cents }[] = [];
+  let rest = amountCents;
+  for (const p of unrefunded) {
+    if (rest === 0) break;
+    const take = Math.min(rest, p.amountCents);
+    slices.push({ paymentId: p.paymentId, amountCents: take });
+    rest -= take;
+  }
+  return slices;
+}
+
+/** Lines in posting order, each with the running balance after it and the line that reversed it, if any. */
+export function buildStatement(entries: LedgerEntry[]): StatementRow[] {
+  const reversedBy = new Map(entries.filter((e) => e.reversesEntryId).map((e) => [e.reversesEntryId!, e.displayId]));
+  let balanceCents = 0;
+  return entries.map((e) => ({ ...e, balanceCents: (balanceCents += e.amountCents), reversedByDisplayId: reversedBy.get(e.id) ?? null }));
+}

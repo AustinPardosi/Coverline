@@ -1,0 +1,457 @@
+// Golden numbers: CLAUDE.md "Golden numbers" and SPEC "Testing". Policy CVL-2027-000001,
+// term 2027-01-01 to 2028-01-01 (365 days). Amounts in cents.
+import { describe, expect, it } from "vitest";
+import { buildStatement, planAddCoverage, planCancellation, planCorrection, planIssue, planRefundAllocation, refundableCreditCents } from "../engine";
+import { InvalidCoverageError, InvalidDateError, PendingPaymentError, PolicyNotActiveError, SameDateError } from "../errors";
+import { proRata } from "../money";
+import type { Cents, CoverageCode, PaymentStatus, Plan, PolicyState, RefundStatus } from "../types";
+
+/** An in-memory policy that posts plans the way the services will: test scaffolding, not engine code. */
+class Book {
+  state: PolicyState;
+  private seq = { line: 0, coverage: 0, payment: 0, refund: 0 };
+
+  constructor(termStart = "2027-01-01", includeCyber = false) {
+    const plan = planIssue({ termStart, includeCyber });
+    this.state = {
+      policy: { id: "policy-1", status: "active", termStart, termEnd: plan.termEnd, termDays: plan.termDays },
+      coverages: [],
+      entries: [],
+      payments: [],
+      refunds: [],
+    };
+    this.post(plan);
+  }
+
+  get balance(): Cents {
+    return this.state.entries.reduce((sum, e) => sum + e.amountCents, 0);
+  }
+
+  coverage(code: CoverageCode) {
+    return this.state.coverages.find((c) => c.code === code)!;
+  }
+
+  post(plan: Plan) {
+    const ids = new Map<string, string>();
+    for (const { ref, ...coverage } of plan.newCoverages) {
+      const id = `coverage-${++this.seq.coverage}`;
+      ids.set(ref, id);
+      this.state.coverages.push({ id, ...coverage });
+    }
+    this.state.coverages = this.state.coverages.filter((c) => !plan.supersedeCoverageIds.includes(c.id));
+    for (const { coverageRef, ...line } of plan.entries) {
+      this.line({ ...line, coverageId: ids.get(coverageRef) ?? coverageRef });
+    }
+    return plan;
+  }
+
+  pay(status: PaymentStatus = "succeeded", amountCents = this.balance) {
+    const id = `payment-${++this.seq.payment}`;
+    const displayId = `PAY-${String(this.seq.payment).padStart(6, "0")}`;
+    this.state.payments.push({ id, displayId, amountCents, status });
+    if (status === "succeeded") this.line({ type: "payment", amountCents: -amountCents, effectiveDate: "2027-01-01", paymentId: id, description: `Payment ${displayId}` });
+    return id;
+  }
+
+  refund(amountCents: Cents, status: RefundStatus, paymentId = this.state.payments.find((p) => p.status === "succeeded")!.id) {
+    const id = `refund-${++this.seq.refund}`;
+    this.state.refunds.push({ id, paymentId, amountCents, status });
+    if (status === "succeeded") this.line({ type: "refund", amountCents, effectiveDate: "2027-01-01", refundId: id, description: `Refund ${id}` });
+    return id;
+  }
+
+  private line(line: Omit<PolicyState["entries"][number], "id" | "displayId">) {
+    const displayId = `L-${String(++this.seq.line).padStart(6, "0")}`;
+    this.state.entries.push({ id: displayId, displayId, ...line });
+  }
+}
+
+/** GL issued Jan 1 and paid, Cyber added from Mar 1 and paid: the test scenario's starting point. */
+function scenario() {
+  const book = new Book();
+  book.pay();
+  book.post(planAddCoverage(book.state, { code: "CYBER", effectiveDate: "2027-03-01" }));
+  book.pay();
+  return book;
+}
+
+describe("planIssue (T1)", () => {
+  it("charges GL for the full term: exactly the annual premium", () => {
+    const plan = planIssue({ termStart: "2027-01-01", includeCyber: false });
+
+    expect(plan).toMatchObject({ termEnd: "2028-01-01", termDays: 365, netCents: 365000, supersedeCoverageIds: [] });
+    expect(plan.newCoverages).toEqual([
+      {
+        ref: "new:GL",
+        code: "GL",
+        limitLabel: "$1M per occurrence, $2M aggregate",
+        annualPremiumCents: 365000,
+        ratingVersion: "RATING_V1",
+        effectiveDate: "2027-01-01",
+        endDate: "2028-01-01",
+      },
+    ]);
+    expect(plan.entries).toEqual([
+      {
+        type: "premium_charge",
+        amountCents: 365000,
+        effectiveDate: "2027-01-01",
+        coverageRef: "new:GL",
+        calc: { annualPremiumCents: 365000, coveredDays: 365, termDays: 365, from: "2027-01-01", to: "2028-01-01" },
+        description: "General Liability premium, Jan 1 2027 to Jan 1 2028 (365 days)",
+      },
+    ]);
+  });
+
+  it("adds Cyber from day one when asked", () => {
+    const plan = planIssue({ termStart: "2027-01-01", includeCyber: true });
+    expect(plan.entries.map((e) => [e.coverageRef, e.amountCents])).toEqual([
+      ["new:GL", 365000],
+      ["new:CYBER", 182500],
+    ]);
+    expect(plan.newCoverages[1]).toMatchObject({ code: "CYBER", limitLabel: "$1M aggregate", annualPremiumCents: 182500 });
+    expect(plan.netCents).toBe(547500);
+  });
+
+  it("a leap term has 366 days and still charges exactly the annual premium", () => {
+    const plan = planIssue({ termStart: "2028-01-01", includeCyber: false });
+    expect(plan).toMatchObject({ termEnd: "2029-01-01", termDays: 366, netCents: 365000 });
+  });
+});
+
+describe("planAddCoverage (T2)", () => {
+  it("charges Cyber from Mar 1: 306 days, 153000", () => {
+    const book = new Book();
+    book.pay();
+    const plan = planAddCoverage(book.state, { code: "CYBER", effectiveDate: "2027-03-01" });
+
+    expect(plan.netCents).toBe(153000);
+    expect(plan.entries).toEqual([
+      {
+        type: "premium_charge",
+        amountCents: 153000,
+        effectiveDate: "2027-03-01",
+        coverageRef: "new:CYBER",
+        calc: { annualPremiumCents: 182500, coveredDays: 306, termDays: 365, from: "2027-03-01", to: "2028-01-01" },
+        description: "Cyber Liability premium, Mar 1 2027 to Jan 1 2028 (306 days)",
+      },
+    ]);
+    expect(plan.newCoverages).toMatchObject([{ code: "CYBER", effectiveDate: "2027-03-01", endDate: "2028-01-01" }]);
+    expect(plan.supersedeCoverageIds).toEqual([]);
+  });
+
+  it("refuses a coverage that is already live", () => {
+    const book = scenario();
+    expect(() => planAddCoverage(book.state, { code: "CYBER", effectiveDate: "2027-04-01" })).toThrow(InvalidCoverageError);
+    expect(() => planAddCoverage(book.state, { code: "GL", effectiveDate: "2027-04-01" })).toThrow(InvalidCoverageError);
+  });
+
+  it.each(["2026-12-31", "2028-01-01"])("refuses %s, outside the term", (effectiveDate) => {
+    expect(() => planAddCoverage(new Book().state, { code: "CYBER", effectiveDate })).toThrow(InvalidDateError);
+  });
+
+  it("refuses a cancelled policy", () => {
+    const book = new Book();
+    book.state.policy.status = "cancelled";
+    expect(() => planAddCoverage(book.state, { code: "CYBER", effectiveDate: "2027-03-01" })).toThrow(PolicyNotActiveError);
+  });
+});
+
+describe("planCorrection (T3)", () => {
+  const correct = (book: Book, newEffectiveDate: string) =>
+    planCorrection(book.state, { coverageId: book.coverage("CYBER").id, newEffectiveDate });
+
+  it("Cyber Mar 1 -> Feb 22: reverses 153000, charges 156500 for 313 days, net +3500", () => {
+    const book = scenario();
+    const cyber = book.coverage("CYBER");
+    const plan = correct(book, "2027-02-22");
+
+    expect(plan.entries).toEqual([
+      {
+        type: "premium_reversal",
+        amountCents: -153000,
+        effectiveDate: "2027-03-01",
+        coverageRef: cyber.id,
+        reversesEntryId: "L-000003",
+        calc: { annualPremiumCents: 182500, coveredDays: 306, termDays: 365, from: "2027-03-01", to: "2028-01-01" },
+        description: "Reversal of L-000003: Cyber Liability premium, Mar 1 2027 to Jan 1 2028 (306 days)",
+      },
+      {
+        type: "premium_charge",
+        amountCents: 156500,
+        effectiveDate: "2027-02-22",
+        coverageRef: "new:CYBER",
+        calc: { annualPremiumCents: 182500, coveredDays: 313, termDays: 365, from: "2027-02-22", to: "2028-01-01" },
+        description: "Cyber Liability premium, Feb 22 2027 to Jan 1 2028 (313 days)",
+      },
+    ]);
+    expect(plan.netCents).toBe(3500);
+    expect(plan.supersedeCoverageIds).toEqual([cyber.id]);
+    expect(plan.newCoverages).toMatchObject([{ code: "CYBER", annualPremiumCents: 182500, effectiveDate: "2027-02-22", endDate: "2028-01-01" }]);
+  });
+
+  it("Cyber Mar 1 -> Mar 8: 299 days, charge 149500, net -3500 (a credit)", () => {
+    const plan = correct(scenario(), "2027-03-08");
+    expect(plan.entries.map((e) => e.amountCents)).toEqual([-153000, 149500]);
+    expect(plan.netCents).toBe(-3500);
+  });
+
+  it("a second correction reverses the first correction's charge: Feb 22 -> Feb 15, lines -156500, +160000, net +3500", () => {
+    const book = scenario();
+    book.post(correct(book, "2027-02-22"));
+    const plan = correct(book, "2027-02-15");
+
+    expect(plan.entries.map((e) => [e.type, e.amountCents, e.reversesEntryId])).toEqual([
+      ["premium_reversal", -156500, "L-000006"],
+      ["premium_charge", 160000, undefined],
+    ]);
+    expect(plan.netCents).toBe(3500);
+  });
+
+  it("refuses the date the coverage already has", () => {
+    expect(() => correct(scenario(), "2027-03-01")).toThrow(SameDateError);
+  });
+
+  it.each(["2026-12-31", "2028-01-01"])("refuses %s, outside the term", (date) => {
+    expect(() => correct(scenario(), date)).toThrow(InvalidDateError);
+  });
+
+  it("refuses a cancelled policy", () => {
+    const book = scenario();
+    book.state.policy.status = "cancelled";
+    expect(() => correct(book, "2027-02-22")).toThrow(PolicyNotActiveError);
+  });
+
+  it("refuses GL, which always starts on the term start, and a coverage that is not live", () => {
+    const book = scenario();
+    expect(() => planCorrection(book.state, { coverageId: book.coverage("GL").id, newEffectiveDate: "2027-02-01" })).toThrow(InvalidCoverageError);
+    expect(() => planCorrection(book.state, { coverageId: "superseded-or-unknown", newEffectiveDate: "2027-02-22" })).toThrow(InvalidCoverageError);
+  });
+});
+
+describe("planCancellation (T4)", () => {
+  const amounts = (plan: Plan) => plan.entries.map((e) => [e.type, e.amountCents]);
+
+  it("cancel Jul 1, fully paid: GL -184000, Cyber -92000, refund 276000", () => {
+    const book = scenario();
+    const [gl, cyber] = [book.coverage("GL"), book.coverage("CYBER")];
+    const plan = planCancellation(book.state, { cancelDate: "2027-07-01" });
+
+    expect(plan.entries).toEqual([
+      {
+        type: "return_premium",
+        amountCents: -184000,
+        effectiveDate: "2027-07-01",
+        coverageRef: gl.id,
+        calc: { annualPremiumCents: 365000, coveredDays: 181, termDays: 365, from: "2027-01-01", to: "2027-07-01", chargedCents: 365000 },
+        description: "General Liability return premium, Jul 1 2027 to Jan 1 2028 (184 unused days)",
+      },
+      {
+        type: "return_premium",
+        amountCents: -92000,
+        effectiveDate: "2027-07-01",
+        coverageRef: cyber.id,
+        calc: { annualPremiumCents: 182500, coveredDays: 122, termDays: 365, from: "2027-03-01", to: "2027-07-01", chargedCents: 153000 },
+        description: "Cyber Liability return premium, Jul 1 2027 to Jan 1 2028 (184 unused days)",
+      },
+    ]);
+    expect(plan.netCents).toBe(-276000);
+    expect(plan.refundCents).toBe(276000);
+  });
+
+  it("cancel Jul 1 with $35 unpaid after the correction to Feb 22: refund 272500", () => {
+    const book = scenario();
+    book.post(planCorrection(book.state, { coverageId: book.coverage("CYBER").id, newEffectiveDate: "2027-02-22" }));
+    expect(planCancellation(book.state, { cancelDate: "2027-07-01" }).refundCents).toBe(272500);
+  });
+
+  it("Cyber corrected to Mar 8, credit not refunded, then cancel Jul 1: GL -184000, Cyber -92000, refund 279500", () => {
+    const book = scenario();
+    book.post(planCorrection(book.state, { coverageId: book.coverage("CYBER").id, newEffectiveDate: "2027-03-08" }));
+    const plan = planCancellation(book.state, { cancelDate: "2027-07-01" });
+    expect(amounts(plan)).toEqual([["return_premium", -184000], ["return_premium", -92000]]);
+    expect(plan.refundCents).toBe(279500);
+  });
+
+  it("Cyber corrected to Mar 8, Refund credit 3500 still pending, then cancel Jul 1: refund 276000", () => {
+    const book = scenario();
+    book.post(planCorrection(book.state, { coverageId: book.coverage("CYBER").id, newEffectiveDate: "2027-03-08" }));
+    book.refund(3500, "pending");
+    expect(planCancellation(book.state, { cancelDate: "2027-07-01" }).refundCents).toBe(276000);
+  });
+
+  it("cancel Feb 1, before Cyber starts: GL -334000, Cyber returns all 153000, refund 487000", () => {
+    const book = scenario();
+    const plan = planCancellation(book.state, { cancelDate: "2027-02-01" });
+    expect(amounts(plan)).toEqual([["return_premium", -334000], ["return_premium", -153000]]);
+    expect(plan.entries[1]).toMatchObject({
+      calc: { coveredDays: 0, from: "2027-03-01", to: "2027-03-01", chargedCents: 153000 },
+      description: "Cyber Liability return premium, Mar 1 2027 to Jan 1 2028 (306 unused days)",
+    });
+    expect(plan.refundCents).toBe(487000);
+  });
+
+  it("cancel on the term start (flat), GL only, paid: GL -365000, refund 365000", () => {
+    const book = new Book();
+    book.pay();
+    const plan = planCancellation(book.state, { cancelDate: "2027-01-01" });
+    expect(amounts(plan)).toEqual([["return_premium", -365000]]);
+    expect(plan.refundCents).toBe(365000);
+  });
+
+  it("no refund while earned premium is still owed", () => {
+    const plan = planCancellation(new Book().state, { cancelDate: "2027-07-01" }); // GL never paid
+    expect(amounts(plan)).toEqual([["return_premium", -184000]]);
+    expect(plan.refundCents).toBe(0);
+  });
+
+  it.each(["2026-12-18", "2028-01-01"])("refuses %s, outside the term", (cancelDate) => {
+    expect(() => planCancellation(scenario().state, { cancelDate })).toThrow(InvalidDateError);
+  });
+
+  it("refuses while a payment is pending, naming it", () => {
+    const book = new Book();
+    book.pay("pending");
+    expect(() => planCancellation(book.state, { cancelDate: "2027-07-01" })).toThrow(PendingPaymentError);
+    expect(() => planCancellation(book.state, { cancelDate: "2027-07-01" })).toThrow(/PAY-000001/);
+  });
+
+  it("refuses a policy that is already cancelled", () => {
+    const book = scenario();
+    book.state.policy.status = "cancelled";
+    expect(() => planCancellation(book.state, { cancelDate: "2027-07-01" })).toThrow(PolicyNotActiveError);
+  });
+});
+
+describe("refundable credit and planRefundAllocation", () => {
+  /** A policy whose payments have these amounts and statuses (PAY-1, PAY-2, ...). */
+  const paid = (...payments: [Cents, PaymentStatus][]): PolicyState => ({
+    ...new Book().state,
+    payments: payments.map(([amountCents, status], i) => ({ id: `PAY-${i + 1}`, displayId: `PAY-${i + 1}`, amountCents, status })),
+  });
+
+  it("a correction credit of 3500 is refundable", () => {
+    const book = scenario();
+    book.post(planCorrection(book.state, { coverageId: book.coverage("CYBER").id, newEffectiveDate: "2027-03-08" }));
+    expect(refundableCreditCents(book.state)).toBe(3500);
+  });
+
+  it("credit 3500 with a 3500 refund already pending: nothing to refund", () => {
+    const book = scenario();
+    book.post(planCorrection(book.state, { coverageId: book.coverage("CYBER").id, newEffectiveDate: "2027-03-08" }));
+    book.refund(3500, "pending");
+    expect(refundableCreditCents(book.state)).toBe(0);
+    expect(planRefundAllocation(book.state, 0)).toEqual([]);
+  });
+
+  it("an amount due is not a credit", () => {
+    expect(refundableCreditCents(new Book().state)).toBe(0);
+  });
+
+  it("payments 365000 / 153000 / 3500, refund 276000: one slice from the 365000 payment", () => {
+    const state = paid([365000, "succeeded"], [153000, "succeeded"], [3500, "succeeded"]);
+    expect(planRefundAllocation(state, 276000)).toEqual([{ paymentId: "PAY-1", amountCents: 276000 }]);
+  });
+
+  it("payments 365000 / 153000, refund 400000: 365000 then 35000", () => {
+    const state = paid([365000, "succeeded"], [153000, "succeeded"]);
+    expect(planRefundAllocation(state, 400000)).toEqual([
+      { paymentId: "PAY-1", amountCents: 365000 },
+      { paymentId: "PAY-2", amountCents: 35000 },
+    ]);
+  });
+
+  it("a failed 365000 and a succeeded 153000, refund 3500: one slice from the 153000 payment", () => {
+    const state = paid([365000, "failed"], [153000, "succeeded"]);
+    expect(planRefundAllocation(state, 3500)).toEqual([{ paymentId: "PAY-2", amountCents: 3500 }]);
+  });
+
+  it("never refunds an open, pending or canceled payment", () => {
+    const state = paid([365000, "open"], [365000, "pending"], [365000, "canceled"], [3500, "succeeded"]);
+    expect(planRefundAllocation(state, 3500)).toEqual([{ paymentId: "PAY-4", amountCents: 3500 }]);
+  });
+
+  it("pending and succeeded refunds use up a payment; failed ones give it back", () => {
+    const state = paid([365000, "succeeded"], [153000, "succeeded"]);
+    state.refunds = [
+      { id: "R1", paymentId: "PAY-1", amountCents: 250000, status: "succeeded" },
+      { id: "R2", paymentId: "PAY-1", amountCents: 50000, status: "pending" },
+      { id: "R3", paymentId: "PAY-2", amountCents: 153000, status: "failed" },
+    ];
+    // PAY-1 has 65000 left, PAY-2 all 153000: the largest goes first.
+    expect(planRefundAllocation(state, 200000)).toEqual([
+      { paymentId: "PAY-2", amountCents: 153000 },
+      { paymentId: "PAY-1", amountCents: 47000 },
+    ]);
+  });
+
+  it("refuses to refund more than the payments can cover", () => {
+    expect(() => planRefundAllocation(paid([3500, "succeeded"]), 3501)).toThrow(/only 3500 is refundable/);
+  });
+});
+
+describe("buildStatement: the full story from SPEC Core workflow", () => {
+  it("ten lines, running balance ends at 0, the reversed charge points at its reversal", () => {
+    const book = scenario(); // L-000001 GL, L-000002 payment, L-000003 Cyber, L-000004 payment
+    book.post(planCorrection(book.state, { coverageId: book.coverage("CYBER").id, newEffectiveDate: "2027-02-22" }));
+    book.pay();
+    const cancellation = book.post(planCancellation(book.state, { cancelDate: "2027-07-01" }));
+    book.refund(-cancellation.netCents, "succeeded");
+
+    const rows = buildStatement(book.state.entries);
+    expect(rows.map((r) => [r.displayId, r.amountCents, r.balanceCents])).toEqual([
+      ["L-000001", 365000, 365000],
+      ["L-000002", -365000, 0],
+      ["L-000003", 153000, 153000],
+      ["L-000004", -153000, 0],
+      ["L-000005", -153000, -153000],
+      ["L-000006", 156500, 3500],
+      ["L-000007", -3500, 0],
+      ["L-000008", -184000, -184000],
+      ["L-000009", -92000, -276000],
+      ["L-000010", 276000, 0],
+    ]);
+    expect(rows.map((r) => r.reversedByDisplayId)).toEqual([null, null, "L-000005", null, null, null, null, null, null, null]);
+
+    // Charges minus reversals and returns = earned premium: GL 181000 + Cyber 64500.
+    const premiumTypes = ["premium_charge", "premium_reversal", "return_premium"];
+    expect(rows.filter((r) => premiumTypes.includes(r.type)).reduce((sum, r) => sum + r.amountCents, 0)).toBe(245500);
+  });
+
+  it("an empty ledger is an empty statement", () => {
+    expect(buildStatement([])).toEqual([]);
+  });
+});
+
+describe("rounding property: charged - returned = earned, for every cancel date", () => {
+  /** Every date of the term, from its start up to the day before its end. */
+  const termDates = (termStart: string, termDays: number) =>
+    Array.from({ length: termDays }, (_, i) => new Date(Date.parse(termStart) + i * 86_400_000).toISOString().slice(0, 10));
+
+  // 100000 is the spec's case. 100001 in a 366-day term hits an exact half cent at day 183, where
+  // returning proRata(unused days) instead of charged - earned is off by one. 100 makes returns round to 0.
+  it.each([
+    [100000, "2027-01-01", 365],
+    [100000, "2028-01-01", 366],
+    [100001, "2027-01-01", 365],
+    [100001, "2028-01-01", 366],
+    [100, "2027-01-01", 365],
+    [100, "2028-01-01", 366],
+  ])("annual %i, term from %s (%i days)", (annual, termStart, termDays) => {
+    const book = new Book(termStart);
+    book.state.coverages[0].annualPremiumCents = annual; // one full-term coverage charged exactly `annual`
+    book.state.entries[0].amountCents = annual;
+
+    let previousEarned = -1;
+    termDates(termStart, termDays).forEach((cancelDate, usedDays) => {
+      const plan = planCancellation(book.state, { cancelDate });
+      const returned = -plan.netCents;
+      const earned = annual - returned;
+
+      expect(earned).toBe(proRata(annual, usedDays, termDays));
+      expect(earned).toBeGreaterThanOrEqual(previousEarned);
+      expect(plan.entries.every((e) => e.amountCents < 0)).toBe(true); // a zero return posts no line
+      previousEarned = earned;
+    });
+  });
+});
