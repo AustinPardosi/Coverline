@@ -13,10 +13,13 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { RATING_V1 } from "@/domain/rating";
 import { DEMO_PASSWORD } from "@/lib/demo";
 import { formatDate, formatMoment, formatMoney } from "@/lib/format";
+import { checkEmails, resendEmail } from "@/server/actions/emailActions";
 import { addCoverage, cancelPolicy, correctEffectiveDate, previewAddCoverage, previewCancellation, previewCorrection } from "@/server/actions/policyActions";
 import { refundCredit, retryRefund } from "@/server/actions/refundActions";
 import { requireRole } from "@/server/auth/guards";
 import { getPolicyWorkspace } from "@/server/services/policyService";
+
+const DOCUMENT_KIND = { declarations: "Declarations", endorsement: "Endorsement", cancellation_notice: "Cancellation notice" } as const;
 
 export default async function PolicyWorkspacePage({ params, searchParams }: PageProps<"/broker/policies/[id]">) {
   await requireRole("broker");
@@ -285,12 +288,57 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
         <TabsList>
           <TabsTrigger value="timeline">Timeline</TabsTrigger>
           <TabsTrigger value="statement">Statement</TabsTrigger>
+          <TabsTrigger value="documents">Documents</TabsTrigger>
         </TabsList>
         <TabsContent value="timeline">
           <PolicyTimeline timeline={ws.timeline} />
         </TabsContent>
         <TabsContent value="statement">
           <StatementTable rows={ws.statement} />
+        </TabsContent>
+        <TabsContent value="documents" className="space-y-3">
+          <div className="flex items-center justify-between gap-4">
+            <p className="text-sm text-muted-foreground">Each document is rendered once and emailed to the Mailtrap sandbox; Check emails reads the sandbox back.</p>
+            <ActionButton action={checkEmails.bind(null, policy.id)} label="Check emails" pendingLabel="Checking…" size="sm" />
+          </div>
+          {ws.documents.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No documents yet.</p>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Document</TableHead>
+                  <TableHead>Kind</TableHead>
+                  <TableHead>Transaction</TableHead>
+                  <TableHead>Created</TableHead>
+                  <TableHead>Emailed to</TableHead>
+                  <TableHead>Email</TableHead>
+                  <TableHead>Mailtrap message</TableHead>
+                  <TableHead />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {ws.documents.map((d) => (
+                  <TableRow key={d.id}>
+                    <TableCell>
+                      <a href={`/api/documents/${d.id}`} target="_blank" rel="noreferrer" className="font-mono underline underline-offset-4">
+                        {d.displayId}
+                      </a>
+                    </TableCell>
+                    <TableCell>{DOCUMENT_KIND[d.kind]}</TableCell>
+                    <TableCell className="font-mono">{d.transactionDisplayId}</TableCell>
+                    <TableCell className="text-sm text-muted-foreground">{formatMoment(d.createdAt)}</TableCell>
+                    <TableCell className="text-sm">{d.email?.toEmail ?? "Not emailed"}</TableCell>
+                    <TableCell>{d.email && <StatusBadge status={d.email.status} />}</TableCell>
+                    <TableCell className="max-w-xs text-sm whitespace-normal text-muted-foreground">
+                      {d.email?.status === "failed" ? d.email.error : <span className="font-mono">{d.email?.mailtrapMessageId}</span>}
+                    </TableCell>
+                    <TableCell>{d.email?.status === "failed" && <ActionButton action={resendEmail.bind(null, d.email.id)} label="Resend" pendingLabel="Sending…" size="sm" />}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
         </TabsContent>
       </Tabs>
     </div>
