@@ -1,6 +1,14 @@
 // UI-edge formatting. Money stays integer cents until here; dates stay 'YYYY-MM-DD' strings.
 import type { Calc } from "@/domain/types";
 
+/** A policy transaction's type as the broker reads it (timeline, trace drawer). */
+export const TRANSACTION_LABEL = {
+  new_business: "New business",
+  add_coverage: "Endorsement: add coverage",
+  correct_effective_date: "Correction: effective date",
+  cancellation: "Cancellation",
+} as const;
+
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /** 365000 -> '$3,650.00'; negative -> '−$35.00'; `signed` adds '+' to positive amounts. */

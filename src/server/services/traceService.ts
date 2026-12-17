@@ -1,0 +1,158 @@
+// The trace drawer and "Why this amount?": every statement line explained from its calc, its description and the records behind it.
+// The broker gets IDs, Stripe and Mailtrap references; the policyholder gets the same numbers in plain words.
+import { formatDate, formatFormula, formatMoment, formatMoney, TRANSACTION_LABEL } from "@/lib/format";
+import type { PolicyWorkspace } from "./policyService";
+
+export type Audience = "broker" | "policyholder";
+
+export type Trace = {
+  lineId: string;
+  displayId: string | null; // broker only
+  title: string;
+  amountCents: number;
+  sentence: string;
+  formula: string | null;
+  facts: { label: string; value: string }[];
+  balanceBeforeCents: number;
+  balanceAfterCents: number;
+};
+
+const WHAT_HAPPENED = {
+  new_business: "Your policy was issued",
+  add_coverage: "Coverage was added to your policy",
+  correct_effective_date: "A start date on your policy was corrected",
+  cancellation: "Your policy was cancelled",
+} as const;
+
+const how = (p: { method: string | null }) => (p.method === "us_bank_account" ? "bank" : "card");
+
+export function traceStatement(ws: PolicyWorkspace, audience: Audience): Trace[] {
+  const broker = audience === "broker";
+  const byId = new Map(ws.statement.map((l) => [l.id, l]));
+  const txns = new Map(ws.timeline.map((t) => [t.id, t]));
+  const coverages = new Map(ws.coverages.map((c) => [c.id, c]));
+  const payments = new Map(ws.payments.map((p) => [p.id, p]));
+  const refunds = new Map(ws.refunds.map((r) => [r.id, r]));
+  const mailtrapIds = new Map(ws.documents.flatMap((d) => (d.email?.mailtrapMessageId ? [[d.transactionId, d.email.mailtrapMessageId] as const] : [])));
+
+  return ws.statement.map((line) => {
+    const amount = line.amountCents;
+    const money = formatMoney(Math.abs(amount));
+    const coverage = line.coverageId ? coverages.get(line.coverageId) : undefined;
+    const name = coverage?.name ?? "";
+    const payment = line.paymentId ? payments.get(line.paymentId) : undefined;
+    const refund = line.refundId ? refunds.get(line.refundId) : undefined;
+    const refundedPayment = refund && payments.get(refund.paymentId);
+    // A failed refund is caused by Stripe's answer, not by the cancellation that started the refund.
+    const txn = line.transactionId && line.type !== "refund_reversal" ? txns.get(line.transactionId) : undefined;
+    const c = line.calc;
+
+    let title = line.description;
+    let sentence = line.description;
+    let formula: string | null = null;
+    switch (line.type) {
+      case "premium_charge":
+        if (!c) break;
+        title = `${name} premium`;
+        sentence = `${name} from ${formatDate(c.from)} to ${formatDate(c.to)} is ${c.coveredDays} days of a ${c.termDays}-day term.`;
+        formula = `${formatFormula(c)} = ${formatMoney(amount)}`;
+        break;
+      case "premium_reversal":
+        if (!c) break;
+        title = broker ? `${name} premium reversed` : `Earlier ${name} charge taken back`;
+        sentence = `Takes back the earlier ${name} charge for ${formatDate(c.from)} to ${formatDate(c.to)} (${c.coveredDays} days) in full.`;
+        formula = `−(${formatFormula(c)}) = ${formatMoney(amount)}`;
+        break;
+      case "return_premium": {
+        if (!c || c.chargedCents === undefined) break;
+        const charged = formatMoney(c.chargedCents);
+        title = broker ? `${name} return premium` : `${name}, unused days returned`;
+        sentence =
+          c.coveredDays === 0
+            ? `${name} was cancelled before it started, so all ${charged} charged comes back.`
+            : `${name} was in force from ${formatDate(c.from)} to ${formatDate(c.to)}, ${c.coveredDays} days of a ${c.termDays}-day term. ` +
+              `That earns ${formatMoney(c.chargedCents + amount)} of the ${charged} charged; the other ${money} comes back.`;
+        formula = `${formatFormula(c)} = ${formatMoney(amount)}`;
+        break;
+      }
+      case "payment":
+        if (!payment) break;
+        title = broker ? "Payment" : "Your payment";
+        sentence = broker ? `${payment.displayId} by ${how(payment)}: ${money} received.` : `Your ${how(payment)} payment of ${money} was received.`;
+        break;
+      case "refund":
+        if (!refund || !refundedPayment) break;
+        title = broker ? "Refund" : "Refund to you";
+        sentence = broker ? `${refund.displayId} sends ${money} back to the ${how(refundedPayment)} used for ${refund.paymentDisplayId}.` : `${money} sent back to your ${how(refundedPayment)}.`;
+        break;
+      case "refund_reversal":
+        if (!refund || !refundedPayment) break;
+        title = broker ? "Refund failed" : "Refund did not go through";
+        sentence = broker
+          ? `${refund.displayId} failed after Stripe first reported it succeeded${refund.failureReason ? ` (${refund.failureReason})` : ""}, so the ${money} credit is back.`
+          : `The ${money} refund to your ${how(refundedPayment)} did not go through, so it is back as a credit on your policy.`;
+        break;
+    }
+
+    const effective = `${formatDate(line.effectiveDate)} · recorded ${formatMoment(line.postedAt)}`;
+    const facts: { label: string; value: string | null | undefined }[] = broker
+      ? [
+          { label: "Caused by", value: causedBy() },
+          { label: "Effective", value: effective },
+          { label: "By", value: txn?.actorName },
+          { label: "Reason", value: txn?.reason },
+          { label: "Linked lines", value: linked().join(" · ") },
+          { label: "Stripe", value: payment?.stripePaymentIntentId ?? refund?.stripeRefundId },
+          { label: "Mailtrap", value: txn && mailtrapIds.get(txn.id) },
+        ]
+      : [
+          { label: "What happened", value: txn && WHAT_HAPPENED[txn.type] },
+          { label: "Effective", value: effective },
+          { label: "Reason", value: txn?.reason },
+        ];
+
+    return {
+      lineId: line.id,
+      displayId: broker ? line.displayId : null,
+      title,
+      amountCents: amount,
+      sentence,
+      formula,
+      facts: facts.filter((f): f is { label: string; value: string } => Boolean(f.value)),
+      balanceBeforeCents: line.balanceCents - amount,
+      balanceAfterCents: line.balanceCents,
+    };
+
+    function causedBy() {
+      if (txn) return `${txn.displayId} · ${TRANSACTION_LABEL[txn.type]}`;
+      if (payment) return `${payment.displayId} · ${how(payment) === "bank" ? "Bank" : "Card"} payment, ${payment.status}`;
+      if (refund) return `${refund.displayId} · Refund, ${refund.status}`;
+      return null;
+    }
+
+    function linked() {
+      const parts: string[] = [];
+      if (line.reversesEntryId) parts.push(`Reverses ${byId.get(line.reversesEntryId)!.displayId}`);
+      if (line.type === "premium_charge" && line.transactionId) {
+        // A correction's new charge replaces the charge its reversal takes back (same coverage code).
+        for (const rev of ws.statement) {
+          if (rev.type !== "premium_reversal" || rev.transactionId !== line.transactionId || !rev.reversesEntryId) continue;
+          if (coverages.get(rev.coverageId!)?.code !== coverage?.code) continue;
+          parts.push(`Replaces ${byId.get(rev.reversesEntryId)!.displayId} (reversed by ${rev.displayId})`);
+        }
+      }
+      if (line.type === "refund" && refund) {
+        const paid = ws.statement.find((l) => l.type === "payment" && l.paymentId === refund.paymentId);
+        if (paid) parts.push(`Refunds ${paid.displayId} (${refund.paymentDisplayId})`);
+      }
+      if (line.type === "payment") {
+        for (const l of ws.statement) {
+          const r = l.type === "refund" && l.refundId ? refunds.get(l.refundId) : undefined;
+          if (r?.paymentId === line.paymentId) parts.push(`Refunded by ${l.displayId} (${r.displayId})`);
+        }
+      }
+      if (line.reversedByDisplayId) parts.push(`Reversed by ${line.reversedByDisplayId}`);
+      return parts;
+    }
+  });
+}

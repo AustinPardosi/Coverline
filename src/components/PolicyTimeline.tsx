@@ -1,14 +1,7 @@
 import { Money } from "@/components/Money";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { formatDate, formatMoment } from "@/lib/format";
+import { formatDate, formatMoment, TRANSACTION_LABEL } from "@/lib/format";
 import type { PolicyWorkspace } from "@/server/services/policyService";
-
-export const TRANSACTION_LABEL = {
-  new_business: "New business",
-  add_coverage: "Endorsement: add coverage",
-  correct_effective_date: "Correction: effective date",
-  cancellation: "Cancellation",
-} as const;
 
 export function PolicyTimeline({ timeline }: { timeline: PolicyWorkspace["timeline"] }) {
   if (timeline.length === 0) return <p className="py-6 text-sm text-muted-foreground">No transactions yet.</p>;
