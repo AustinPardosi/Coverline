@@ -1,12 +1,12 @@
 import { hash } from "bcryptjs";
-import { asc, eq, inArray, sql } from "drizzle-orm";
-import { buildStatement, payableNowCents, planIssue } from "@/domain/engine";
-import { EmailTakenError, PolicyChangedError } from "@/domain/errors";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { buildStatement, payableNowCents, planAddCoverage, planIssue } from "@/domain/engine";
+import { EmailTakenError, NotFoundError, PolicyChangedError } from "@/domain/errors";
 import { RATING_V1 } from "@/domain/rating";
-import type { Calc, Cents, IsoDate, Plan } from "@/domain/types";
+import type { Calc, Cents, CoverageCode, IsoDate, Plan, PolicyState } from "@/domain/types";
 import { DEMO_PASSWORD } from "@/lib/demo";
 import { db } from "@/server/db/client";
-import { coverages, customers, ledgerEntries, payments, policies, policyTransactions, users } from "@/server/db/schema";
+import { coverages, customers, ledgerEntries, payments, policies, policyTransactions, refunds, users } from "@/server/db/schema";
 import { getStripe, type StripeCustomers } from "@/server/integrations/stripe";
 import { ensureStripeCustomer } from "./customerService";
 
@@ -102,6 +102,85 @@ export async function issuePolicy(input: IssuePolicyInput, actorUserId: string, 
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Everything the engine needs about a policy. For a write, call it inside the transaction after the lock. */
+async function loadState(q: typeof db | Tx, policyId: string): Promise<PolicyState & { policyNumber: string }> {
+  const [policy] = UUID.test(policyId) ? await q.select().from(policies).where(eq(policies.id, policyId)) : [];
+  if (!policy) throw new NotFoundError();
+  const [coverageRows, lines, paymentRows, refundRows] = await Promise.all([
+    q.select().from(coverages).where(and(eq(coverages.policyId, policyId), isNull(coverages.supersededByTransactionId))),
+    q.select().from(ledgerEntries).where(eq(ledgerEntries.policyId, policyId)).orderBy(asc(ledgerEntries.seq)),
+    q.select({ id: payments.id, displayId: payments.displayId, amountCents: payments.amountCents, status: payments.status }).from(payments).where(eq(payments.policyId, policyId)),
+    q.select({ id: refunds.id, paymentId: refunds.paymentId, amountCents: refunds.amountCents, status: refunds.status }).from(refunds).where(eq(refunds.policyId, policyId)),
+  ]);
+  return {
+    policyNumber: policy.policyNumber,
+    policy: { id: policy.id, status: policy.status, termStart: policy.termStartDate, termEnd: policy.termEndDate, termDays: policy.termDays },
+    coverages: coverageRows.map(({ id, code, limitLabel, annualPremiumCents, ratingVersion, effectiveDate, endDate }) => ({
+      id,
+      code,
+      limitLabel,
+      annualPremiumCents,
+      ratingVersion,
+      effectiveDate,
+      endDate,
+    })),
+    entries: lines.map((l) => ({ ...l, calc: l.calc as Calc | null })),
+    payments: paymentRows,
+    refunds: refundRows,
+  };
+}
+
+/** Lock the policy row, then read its state: every write that posts ledger lines starts here. */
+async function lockAndLoad(tx: Tx, policyId: string) {
+  if (UUID.test(policyId)) await tx.select({ id: policies.id }).from(policies).where(eq(policies.id, policyId)).for("update");
+  return loadState(tx, policyId);
+}
+
+/** The next transaction (T2, T3, …) of a locked policy. */
+async function insertTransaction(
+  tx: Tx,
+  state: { policy: { id: string }; policyNumber: string },
+  values: Pick<typeof policyTransactions.$inferInsert, "type" | "effectiveDate" | "reason" | "actorUserId" | "input">,
+) {
+  const [{ seq }] = await tx
+    .select({ seq: sql<number>`coalesce(max(${policyTransactions.seq}), 0) + 1` })
+    .from(policyTransactions)
+    .where(eq(policyTransactions.policyId, state.policy.id));
+  const [t] = await tx
+    .insert(policyTransactions)
+    .values({ ...values, policyId: state.policy.id, seq, displayId: `${state.policyNumber}-T${seq}` })
+    .returning({ id: policyTransactions.id, displayId: policyTransactions.displayId });
+  return t;
+}
+
+/** What the money dialog shows before Confirm: each line with its formula, the net change, the balance before and after. */
+function preview(state: PolicyState, plan: Plan) {
+  const balanceCents = sum(state.entries);
+  return { lines: plan.entries, netCents: plan.netCents, balanceCents, newBalanceCents: balanceCents + plan.netCents };
+}
+export type MoneyPreview = ReturnType<typeof preview>;
+
+export type AddCoverageInput = { code: CoverageCode; effectiveDate: IsoDate };
+
+/** Preview T2: the same plan Confirm will post, nothing written. */
+export async function previewAddCoverage(policyId: string, input: AddCoverageInput) {
+  const state = await loadState(db, policyId);
+  return preview(state, planAddCoverage(state, input));
+}
+
+/** T2: re-plan under the policy lock; refuse if the net is not what the broker previewed. */
+export async function addCoverage(policyId: string, input: AddCoverageInput & { reason: string; expectedNetCents: Cents }, actorUserId: string) {
+  return db.transaction(async (tx) => {
+    const state = await lockAndLoad(tx, policyId);
+    const plan = planAddCoverage(state, input);
+    if (plan.netCents !== input.expectedNetCents) throw new PolicyChangedError();
+    const t = await insertTransaction(tx, state, { type: "add_coverage", effectiveDate: input.effectiveDate, reason: input.reason, actorUserId, input });
+    await postPlan(tx, policyId, t.id, plan);
+    return { transactionDisplayId: t.displayId };
+  });
+}
+
 const COVERAGE_ORDER = { GL: 0, CYBER: 1 } as const;
 const PREMIUM_TYPES = new Set(["premium_charge", "premium_reversal", "return_premium"]);
 

@@ -1,9 +1,10 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireRole } from "@/server/auth/guards";
-import { issuePolicy } from "@/server/services/policyService";
+import * as policyService from "@/server/services/policyService";
 import { toFailure, type ActionResult } from "./result";
 
 const optionalText = z
@@ -34,9 +35,40 @@ export async function createCustomerAndIssuePolicy(_prev: ActionResult<never> | 
   const { termStartDate, includeCyber, expectedNetCents, ...customer } = input.data;
   let policyId: string;
   try {
-    ({ policyId } = await issuePolicy({ customer, termStartDate, includeCyber, expectedNetCents }, session.userId));
+    ({ policyId } = await policyService.issuePolicy({ customer, termStartDate, includeCyber, expectedNetCents }, session.userId));
   } catch (error) {
     return toFailure(error);
   }
   redirect(`/broker/policies/${policyId}?issued=1`);
+}
+
+const day = (message: string) => z.string().regex(/^\d{4}-\d{2}-\d{2}$/, message);
+const AddCoverageInput = z.object({ code: z.enum(["GL", "CYBER"]), effectiveDate: day("Pick the effective date.") });
+const Confirmed = z.object({ reason: z.string().trim().min(1, "Give a reason; it is kept on the timeline."), expectedNetCents: z.coerce.number().int() });
+const invalid = (error: z.ZodError) => ({ ok: false as const, error: { code: "invalid_input", message: error.issues[0].message } });
+
+/** Preview T2: the plan Confirm will post, nothing written. */
+export async function previewAddCoverage(policyId: string, formData: FormData): Promise<ActionResult<policyService.MoneyPreview>> {
+  await requireRole("broker");
+  const input = AddCoverageInput.safeParse(Object.fromEntries(formData));
+  if (!input.success) return invalid(input.error);
+  try {
+    return { ok: true, data: await policyService.previewAddCoverage(policyId, input.data) };
+  } catch (error) {
+    return toFailure(error);
+  }
+}
+
+/** Confirm T2 with the net the broker previewed. */
+export async function addCoverage(policyId: string, formData: FormData): Promise<ActionResult<{ transactionDisplayId: string }>> {
+  const session = await requireRole("broker");
+  const input = AddCoverageInput.extend(Confirmed.shape).safeParse(Object.fromEntries(formData));
+  if (!input.success) return invalid(input.error);
+  try {
+    const data = await policyService.addCoverage(policyId, input.data, session.userId);
+    revalidatePath(`/broker/policies/${policyId}`);
+    return { ok: true, data };
+  } catch (error) {
+    return toFailure(error);
+  }
 }

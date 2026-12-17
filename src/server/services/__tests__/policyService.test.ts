@@ -1,13 +1,13 @@
 // Service seam: real Postgres (the Neon test branch), fake Stripe. Expected numbers from SPEC.
 import { hash } from "bcryptjs";
 import { beforeEach, describe, expect, it } from "vitest";
-import { EmailTakenError, InvalidDateError, PolicyChangedError } from "@/domain/errors";
+import { EmailTakenError, InvalidCoverageError, InvalidDateError, NotFoundError, PolicyChangedError } from "@/domain/errors";
 import { DEMO_PASSWORD } from "@/lib/demo";
 import { db } from "@/server/db/client";
 import { users } from "@/server/db/schema";
 import { truncateAll } from "@/server/db/truncate";
 import { listIntegrationEvents } from "@/server/services/eventService";
-import { getPolicyWorkspace, issuePolicy } from "@/server/services/policyService";
+import { addCoverage, getPolicyWorkspace, issuePolicy, previewAddCoverage } from "@/server/services/policyService";
 import { authenticate } from "@/server/services/userService";
 import { fakeStripe } from "@/server/test/fakeStripe";
 
@@ -135,5 +135,76 @@ describe("issuePolicy (T1)", () => {
 describe("getPolicyWorkspace", () => {
   it("is null for a policy that does not exist", async () => {
     expect(await getPolicyWorkspace("00000000-0000-0000-0000-000000000000")).toBeNull();
+  });
+});
+
+describe("add coverage (T2)", () => {
+  let policyId: string;
+  const cyberFromMar1 = { code: "CYBER" as const, effectiveDate: "2027-03-01" };
+  const confirm = (overrides: { effectiveDate?: string; expectedNetCents?: number } = {}) =>
+    addCoverage(policyId, { ...cyberFromMar1, reason: "Customer asked for Cyber", expectedNetCents: 153000, ...overrides }, brokerId);
+
+  beforeEach(async () => {
+    ({ policyId } = await issuePolicy(newco({ includeCyber: false, expectedNetCents: 365000 }), brokerId, { stripe: fakeStripe() }));
+  });
+
+  it("Preview shows the line, its formula, the net change and the new balance, and writes nothing", async () => {
+    const preview = await previewAddCoverage(policyId, cyberFromMar1);
+
+    expect(preview).toMatchObject({
+      lines: [
+        {
+          type: "premium_charge",
+          amountCents: 153000,
+          effectiveDate: "2027-03-01",
+          calc: { annualPremiumCents: 182500, coveredDays: 306, termDays: 365, from: "2027-03-01", to: "2028-01-01" },
+          description: "Cyber Liability premium, Mar 1 2027 to Jan 1 2028 (306 days)",
+        },
+      ],
+      netCents: 153000,
+      balanceCents: 365000,
+      newBalanceCents: 518000,
+    });
+    const ws = (await getPolicyWorkspace(policyId))!;
+    expect([ws.timeline.length, ws.statement.length, ws.coverages.length]).toEqual([1, 1, 1]);
+  });
+
+  it("Confirm posts T2: Cyber from Mar 1 2027 charges +153000 (306 of 365 days)", async () => {
+    expect(await confirm()).toEqual({ transactionDisplayId: "CVL-2027-000001-T2" });
+
+    const ws = (await getPolicyWorkspace(policyId))!;
+    expect(ws.timeline.at(-1)).toMatchObject({
+      displayId: "CVL-2027-000001-T2",
+      seq: 2,
+      type: "add_coverage",
+      effectiveDate: "2027-03-01",
+      reason: "Customer asked for Cyber",
+      actorName: "Jordan Lee",
+      netCents: 153000,
+    });
+    expect(ws.statement.at(-1)).toMatchObject({ type: "premium_charge", amountCents: 153000, balanceCents: 518000, transactionDisplayId: "CVL-2027-000001-T2" });
+    expect(ws.coverages.map((c) => [c.code, c.effectiveDate, c.createdBy])).toEqual([
+      ["GL", "2027-01-01", "CVL-2027-000001-T1"],
+      ["CYBER", "2027-03-01", "CVL-2027-000001-T2"],
+    ]);
+    expect([ws.balanceCents, ws.premiumCents]).toEqual([518000, 518000]);
+  });
+
+  it("Confirm re-plans under the lock and refuses when the net differs from the preview, writing nothing", async () => {
+    await expect(confirm({ expectedNetCents: 150000 })).rejects.toThrow(PolicyChangedError);
+    const ws = (await getPolicyWorkspace(policyId))!;
+    expect([ws.timeline.length, ws.statement.length]).toEqual([1, 1]);
+  });
+
+  it("refuses a coverage that is already live, and a date outside the term, in plain words", async () => {
+    await expect(confirm({ effectiveDate: "2028-01-01" })).rejects.toThrow(InvalidDateError);
+    await expect(previewAddCoverage(policyId, { code: "GL", effectiveDate: "2027-03-01" })).rejects.toThrow(InvalidCoverageError);
+    await confirm();
+    await expect(previewAddCoverage(policyId, cyberFromMar1)).rejects.toThrow(new InvalidCoverageError("Cyber Liability is already on this policy."));
+    expect((await getPolicyWorkspace(policyId))!.timeline).toHaveLength(2);
+  });
+
+  it("refuses a policy that does not exist", async () => {
+    await expect(previewAddCoverage("00000000-0000-0000-0000-000000000000", cyberFromMar1)).rejects.toThrow(NotFoundError);
   });
 });
