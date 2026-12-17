@@ -1,4 +1,5 @@
 import { and, eq, sql } from "drizzle-orm";
+import type Stripe from "stripe";
 import { payableNowCents } from "@/domain/engine";
 import { NotFoundError, NothingToPayError, StripeUnavailableError } from "@/domain/errors";
 import { db } from "@/server/db/client";
@@ -88,22 +89,52 @@ export async function startBankPayment(
   deps: { stripe: StripeGateway; request: { ipAddress: string; userAgent: string } },
 ) {
   const { stripeCustomerId, payment, amountCents } = await openPayment(input, "us_bank_account", deps.stripe);
-  const params = {
-    amount: amountCents,
-    currency: "usd",
-    allowed_payment_method_types: ["us_bank_account" as const],
-    payment_method: TEST_BANK_TOKEN[input.testOutcome],
-    confirm: true,
-    mandate_data: { customer_acceptance: { type: "online" as const, online: { ip_address: deps.request.ipAddress, user_agent: deps.request.userAgent } } },
-    customer: stripeCustomerId,
-    metadata: { payment_id: payment.id },
-  };
+  return confirmOnServer(
+    payment,
+    {
+      amount: amountCents,
+      currency: "usd",
+      allowed_payment_method_types: ["us_bank_account"],
+      payment_method: TEST_BANK_TOKEN[input.testOutcome],
+      confirm: true,
+      mandate_data: { customer_acceptance: { type: "online", online: { ip_address: deps.request.ipAddress, user_agent: deps.request.userAgent } } },
+      customer: stripeCustomerId,
+      metadata: { payment_id: payment.id },
+    },
+    deps,
+  );
+}
+
+/**
+ * The seed and "New scenario policy": the whole payable amount, by a card PaymentIntent confirmed on the
+ * server with Stripe's test card `pm_card_visa`. It succeeds at once, so the payment line posts here,
+ * through the webhook's own function; the webhook that follows finds it `already_applied`.
+ */
+export async function payByTestCard(input: { policyId: string; customerId: string }, deps: { stripe: StripeGateway }) {
+  const { stripeCustomerId, payment, amountCents } = await openPayment(input, "card", deps.stripe);
+  return confirmOnServer(
+    payment,
+    {
+      amount: amountCents,
+      currency: "usd",
+      allowed_payment_method_types: ["card"],
+      payment_method: "pm_card_visa",
+      confirm: true,
+      customer: stripeCustomerId,
+      metadata: { payment_id: payment.id },
+    },
+    deps,
+  );
+}
+
+/** Create and confirm the PaymentIntent for an open payment row (outside any transaction), then apply Stripe's answer. */
+async function confirmOnServer(payment: Payment, params: Stripe.PaymentIntentCreateParams, deps: { stripe: StripeGateway }) {
   const key = idempotencyKey(payment, "create");
   let intent: StripePaymentIntent;
   try {
     intent = await deps.stripe.paymentIntents.create(params, { idempotencyKey: key });
   } catch (error) {
-    // Unlike an unseen Checkout Session, a confirmed bank PaymentIntent can still collect money,
+    // Unlike an unseen Checkout Session, a confirmed PaymentIntent can still collect money,
     // so the row stays open for its webhook to find by metadata.
     const message = error instanceof Error ? error.message : String(error);
     await logOutbound({ provider: "stripe", type: "POST /v1/payment_intents", externalId: key, payload: { request: params }, error: message, paymentId: payment.id });

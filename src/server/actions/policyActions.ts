@@ -6,6 +6,7 @@ import { z } from "zod";
 import { requireRole } from "@/server/auth/guards";
 import { getStripe } from "@/server/integrations/stripe";
 import * as policyService from "@/server/services/policyService";
+import * as scenarioService from "@/server/services/scenarioService";
 import { toFailure, type ActionResult } from "./result";
 
 const optionalText = z
@@ -41,6 +42,18 @@ export async function createCustomerAndIssuePolicy(_prev: ActionResult<never> | 
     return toFailure(error);
   }
   redirect(`/broker/policies/${policyId}?issued=1`);
+}
+
+/** "New scenario policy": a fresh, fully paid copy of the debrief scenario for Acme Robotics, then open it. */
+export async function createScenarioPolicy(): Promise<ActionResult<never>> {
+  const session = await requireRole("broker");
+  let policyId: string;
+  try {
+    ({ policyId } = await scenarioService.createScenarioPolicy(session.userId, { stripe: getStripe() }));
+  } catch (error) {
+    return toFailure(error);
+  }
+  redirect(`/broker/policies/${policyId}`);
 }
 
 const day = (message: string) => z.string().regex(/^\d{4}-\d{2}-\d{2}$/, message);

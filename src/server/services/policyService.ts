@@ -66,55 +66,14 @@ export async function issuePolicy(input: IssuePolicyInput, actorUserId: string, 
 
   const { policyId, customerId, emailId } = await db
     .transaction(async (tx) => {
-      // Validate before taking display-ID numbers: sequences never roll back.
-      const plan = planIssue({ termStart: input.termStartDate, includeCyber: input.includeCyber });
-      if (plan.netCents !== input.expectedNetCents) throw new PolicyChangedError();
+      const plan = planT1(input);
       const [taken] = await tx.select({ id: users.id }).from(users).where(eq(users.email, email));
       if (taken) throw new EmailTakenError();
 
-      const [customer] = await tx.insert(customers).values({ ...input.customer, email }).returning({ id: customers.id });
+      const [customer] = await tx.insert(customers).values({ ...input.customer, email }).returning();
       await tx.insert(users).values({ email, passwordHash, role: "policyholder", customerId: customer.id, name: input.customer.legalName });
-      const [policy] = await tx
-        .insert(policies)
-        .values({
-          policyNumber: sql`'CVL-' || ${input.termStartDate.slice(0, 4)} || '-' || lpad(nextval('policy_number_seq')::text, 6, '0')`,
-          customerId: customer.id,
-          termStartDate: input.termStartDate,
-          termEndDate: plan.termEnd,
-          termDays: plan.termDays,
-        })
-        .returning({ id: policies.id, policyNumber: policies.policyNumber });
-      const [t1] = await tx
-        .insert(policyTransactions)
-        .values({
-          displayId: `${policy.policyNumber}-T1`,
-          policyId: policy.id,
-          seq: 1,
-          type: "new_business",
-          effectiveDate: input.termStartDate,
-          actorUserId,
-          input: { ...input, customer: { ...input.customer, email } },
-        })
-        .returning({ id: policyTransactions.id, displayId: policyTransactions.displayId, recordedAt: policyTransactions.recordedAt });
-      await postPlan(tx, policy.id, t1.id, plan);
-
-      const pdf = await renderDeclarations({
-        head: { policyNumber: policy.policyNumber, transactionDisplayId: t1.displayId, recordedAt: t1.recordedAt, insured: input.customer },
-        termStart: input.termStartDate,
-        termEnd: plan.termEnd,
-        termDays: plan.termDays,
-        coverages: plan.newCoverages.map((c) => {
-          const charge = plan.entries.find((e) => e.coverageRef === c.ref)!;
-          return { ...c, name: RATING_V1[c.code].name, chargedCents: charge.amountCents, coveredDays: charge.calc.coveredDays };
-        }),
-        totalCents: plan.netCents,
-      });
-      const { emailId } = await storeDocument(
-        tx,
-        { policyId: policy.id, transactionId: t1.id, kind: "declarations", fileName: `${policy.policyNumber}-declarations.pdf`, pdf },
-        deps.email === false ? null : { toEmail: email, subject: `Your policy ${policy.policyNumber} is active [${t1.displayId}]` },
-      );
-      return { policyId: policy.id, customerId: customer.id, emailId };
+      const written = await writeT1(tx, customer, plan, { ...input, customer: { ...input.customer, email } }, actorUserId, deps);
+      return { ...written, customerId: customer.id };
     })
     .catch((error) => {
       if (isUniqueViolation(error, "users_email_unique")) throw new EmailTakenError(); // lost a race for the email
@@ -124,6 +83,72 @@ export async function issuePolicy(input: IssuePolicyInput, actorUserId: string, 
   await ensureStripeCustomer(customerId, deps.stripe ?? getStripe());
   await sendQueuedEmail(emailId, deps);
   return { policyId };
+}
+
+type T1Input = { termStartDate: IsoDate; includeCyber: boolean; expectedNetCents: Cents };
+
+/** T1 for a customer that already exists (the scenario policy for Acme Robotics); otherwise the same as issuePolicy. */
+export async function issuePolicyForCustomer(customerId: string, input: T1Input, actorUserId: string, deps: { stripe?: StripeCustomers } & EmailDeps = {}) {
+  const { policyId, emailId } = await db.transaction(async (tx) => {
+    const plan = planT1(input);
+    const [customer] = UUID.test(customerId) ? await tx.select().from(customers).where(eq(customers.id, customerId)) : [];
+    if (!customer) throw new NotFoundError("Customer");
+    return writeT1(tx, customer, plan, input, actorUserId, deps);
+  });
+  await ensureStripeCustomer(customerId, deps.stripe ?? getStripe());
+  await sendQueuedEmail(emailId, deps);
+  return { policyId };
+}
+
+/** Validate before taking display-ID numbers: sequences never roll back. */
+function planT1(input: T1Input) {
+  const plan = planIssue({ termStart: input.termStartDate, includeCyber: input.includeCyber });
+  if (plan.netCents !== input.expectedNetCents) throw new PolicyChangedError();
+  return plan;
+}
+
+/** The policy, T1, its charges, and its declarations rendered from this plan, stored with their queued email. */
+async function writeT1(
+  tx: Tx,
+  customer: typeof customers.$inferSelect,
+  plan: ReturnType<typeof planIssue>,
+  input: T1Input & Record<string, unknown>, // kept on T1 as what the broker submitted
+  actorUserId: string,
+  deps: EmailDeps,
+) {
+  const [policy] = await tx
+    .insert(policies)
+    .values({
+      policyNumber: sql`'CVL-' || ${input.termStartDate.slice(0, 4)} || '-' || lpad(nextval('policy_number_seq')::text, 6, '0')`,
+      customerId: customer.id,
+      termStartDate: input.termStartDate,
+      termEndDate: plan.termEnd,
+      termDays: plan.termDays,
+    })
+    .returning({ id: policies.id, policyNumber: policies.policyNumber });
+  const [t1] = await tx
+    .insert(policyTransactions)
+    .values({ displayId: `${policy.policyNumber}-T1`, policyId: policy.id, seq: 1, type: "new_business", effectiveDate: input.termStartDate, actorUserId, input })
+    .returning({ id: policyTransactions.id, displayId: policyTransactions.displayId, recordedAt: policyTransactions.recordedAt });
+  await postPlan(tx, policy.id, t1.id, plan);
+
+  const pdf = await renderDeclarations({
+    head: { policyNumber: policy.policyNumber, transactionDisplayId: t1.displayId, recordedAt: t1.recordedAt, insured: customer },
+    termStart: input.termStartDate,
+    termEnd: plan.termEnd,
+    termDays: plan.termDays,
+    coverages: plan.newCoverages.map((c) => {
+      const charge = plan.entries.find((e) => e.coverageRef === c.ref)!;
+      return { ...c, name: RATING_V1[c.code].name, chargedCents: charge.amountCents, coveredDays: charge.calc.coveredDays };
+    }),
+    totalCents: plan.netCents,
+  });
+  const { emailId } = await storeDocument(
+    tx,
+    { policyId: policy.id, transactionId: t1.id, kind: "declarations", fileName: `${policy.policyNumber}-declarations.pdf`, pdf },
+    deps.email === false ? null : { toEmail: customer.email, subject: `Your policy ${policy.policyNumber} is active [${t1.displayId}]` },
+  );
+  return { policyId: policy.id, emailId };
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
