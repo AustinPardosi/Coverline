@@ -2,6 +2,9 @@
 
 Newest at the top. Times are local (WIB, UTC+7). Entries marked "planning" were made on 2026-12-17 while writing the spec, before the 48-hour trial window started; their exact times were not recorded.
 
+## 2026-12-17 23:40 · A correction points at the transaction it replaces
+The spec has `corrects_transaction_id` but does not say what it holds after a second correction. It holds the transaction that created the coverage being corrected: the first correction of Cyber corrects T2, a second one corrects T3 (the first correction), not T2 again. That matches the money: the second correction reverses T3's charge. The timeline shows it as "corrects CVL-…-T3".
+
 ## 2026-12-17 23:17 · Endorsements need a reason
 The spec lists `reason` as an input of every endorsement. Confirm refuses an empty one ("Give a reason; it is kept on the timeline."), so every T2+ on the timeline says why it happened. Preview does not need it.
 

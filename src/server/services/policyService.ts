@@ -1,6 +1,6 @@
 import { hash } from "bcryptjs";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
-import { buildStatement, payableNowCents, planAddCoverage, planIssue } from "@/domain/engine";
+import { buildStatement, payableNowCents, planAddCoverage, planCorrection, planIssue } from "@/domain/engine";
 import { EmailTakenError, NotFoundError, PolicyChangedError } from "@/domain/errors";
 import { RATING_V1 } from "@/domain/rating";
 import type { Calc, Cents, CoverageCode, IsoDate, Plan, PolicyState } from "@/domain/types";
@@ -141,7 +141,7 @@ async function lockAndLoad(tx: Tx, policyId: string) {
 async function insertTransaction(
   tx: Tx,
   state: { policy: { id: string }; policyNumber: string },
-  values: Pick<typeof policyTransactions.$inferInsert, "type" | "effectiveDate" | "reason" | "actorUserId" | "input">,
+  values: Pick<typeof policyTransactions.$inferInsert, "type" | "effectiveDate" | "reason" | "actorUserId" | "input" | "correctsTransactionId">,
 ) {
   const [{ seq }] = await tx
     .select({ seq: sql<number>`coalesce(max(${policyTransactions.seq}), 0) + 1` })
@@ -176,6 +176,37 @@ export async function addCoverage(policyId: string, input: AddCoverageInput & { 
     const plan = planAddCoverage(state, input);
     if (plan.netCents !== input.expectedNetCents) throw new PolicyChangedError();
     const t = await insertTransaction(tx, state, { type: "add_coverage", effectiveDate: input.effectiveDate, reason: input.reason, actorUserId, input });
+    await postPlan(tx, policyId, t.id, plan);
+    return { transactionDisplayId: t.displayId };
+  });
+}
+
+export type CorrectionInput = { coverageId: string; newEffectiveDate: IsoDate };
+
+/** Preview T3: the old charge reversed, the re-rated charge, the net; nothing written. */
+export async function previewCorrection(policyId: string, input: CorrectionInput) {
+  const state = await loadState(db, policyId);
+  return preview(state, planCorrection(state, input));
+}
+
+/**
+ * T3: correct the Cyber add-on's effective date under the policy lock. The transaction records which
+ * one it corrects (the one that created the coverage being replaced). A credit stays on the policy.
+ */
+export async function correctEffectiveDate(policyId: string, input: CorrectionInput & { reason: string; expectedNetCents: Cents }, actorUserId: string) {
+  return db.transaction(async (tx) => {
+    const state = await lockAndLoad(tx, policyId);
+    const plan = planCorrection(state, input); // refuses anything but a live Cyber coverage of this policy
+    if (plan.netCents !== input.expectedNetCents) throw new PolicyChangedError();
+    const [corrected] = await tx.select({ id: coverages.createdByTransactionId }).from(coverages).where(eq(coverages.id, input.coverageId));
+    const t = await insertTransaction(tx, state, {
+      type: "correct_effective_date",
+      effectiveDate: input.newEffectiveDate,
+      reason: input.reason,
+      actorUserId,
+      input,
+      correctsTransactionId: corrected.id,
+    });
     await postPlan(tx, policyId, t.id, plan);
     return { transactionDisplayId: t.displayId };
   });
@@ -246,6 +277,7 @@ export async function getPolicyWorkspace(policyId: string) {
       effectiveDate: t.effectiveDate,
       recordedAt: t.recordedAt,
       reason: t.reason,
+      correctsDisplayId: t.correctsTransactionId ? txn.get(t.correctsTransactionId)!.displayId : null,
       actorName,
       netCents: sum(lines.filter((l) => l.transactionId === t.id)),
     })),

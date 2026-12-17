@@ -72,3 +72,31 @@ export async function addCoverage(policyId: string, formData: FormData): Promise
     return toFailure(error);
   }
 }
+
+const CorrectionInput = z.object({ coverageId: z.string(), newEffectiveDate: day("Pick the new effective date.") });
+
+/** Preview T3: the old charge reversed and the re-rated charge, nothing written. */
+export async function previewCorrection(policyId: string, formData: FormData): Promise<ActionResult<policyService.MoneyPreview>> {
+  await requireRole("broker");
+  const input = CorrectionInput.safeParse(Object.fromEntries(formData));
+  if (!input.success) return invalid(input.error);
+  try {
+    return { ok: true, data: await policyService.previewCorrection(policyId, input.data) };
+  } catch (error) {
+    return toFailure(error);
+  }
+}
+
+/** Confirm T3 with the net the broker previewed. */
+export async function correctEffectiveDate(policyId: string, formData: FormData): Promise<ActionResult<{ transactionDisplayId: string }>> {
+  const session = await requireRole("broker");
+  const input = CorrectionInput.extend(Confirmed.shape).safeParse(Object.fromEntries(formData));
+  if (!input.success) return invalid(input.error);
+  try {
+    const data = await policyService.correctEffectiveDate(policyId, input.data, session.userId);
+    revalidatePath(`/broker/policies/${policyId}`);
+    return { ok: true, data };
+  } catch (error) {
+    return toFailure(error);
+  }
+}

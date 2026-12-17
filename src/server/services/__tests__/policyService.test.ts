@@ -1,15 +1,17 @@
 // Service seam: real Postgres (the Neon test branch), fake Stripe. Expected numbers from SPEC.
 import { hash } from "bcryptjs";
 import { beforeEach, describe, expect, it } from "vitest";
-import { EmailTakenError, InvalidCoverageError, InvalidDateError, NotFoundError, PolicyChangedError } from "@/domain/errors";
+import { EmailTakenError, InvalidCoverageError, InvalidDateError, NotFoundError, PolicyChangedError, PolicyNotActiveError, SameDateError } from "@/domain/errors";
 import { DEMO_PASSWORD } from "@/lib/demo";
 import { db } from "@/server/db/client";
-import { users } from "@/server/db/schema";
+import { eq } from "drizzle-orm";
+import { policies, users } from "@/server/db/schema";
 import { truncateAll } from "@/server/db/truncate";
-import { listIntegrationEvents } from "@/server/services/eventService";
-import { addCoverage, getPolicyWorkspace, issuePolicy, previewAddCoverage } from "@/server/services/policyService";
+import { handleStripeEvent, listIntegrationEvents } from "@/server/services/eventService";
+import { startCardPayment } from "@/server/services/paymentService";
+import { addCoverage, correctEffectiveDate, getPolicyWorkspace, issuePolicy, previewAddCoverage, previewCorrection } from "@/server/services/policyService";
 import { authenticate } from "@/server/services/userService";
-import { fakeStripe } from "@/server/test/fakeStripe";
+import { fakeStripe, stripeEvent } from "@/server/test/fakeStripe";
 
 const newco = (overrides: { email?: string; includeCyber?: boolean; termStartDate?: string; expectedNetCents?: number } = {}) => ({
   customer: { legalName: "Newco Robotics Inc.", email: overrides.email ?? "founder@newco.test", city: "Oakland", state: "CA" },
@@ -206,5 +208,102 @@ describe("add coverage (T2)", () => {
 
   it("refuses a policy that does not exist", async () => {
     await expect(previewAddCoverage("00000000-0000-0000-0000-000000000000", cyberFromMar1)).rejects.toThrow(NotFoundError);
+  });
+});
+
+describe("correct the effective date (T3): the debrief scenario", () => {
+  let policyId: string;
+  const workspace = async () => (await getPolicyWorkspace(policyId))!;
+  const liveCyber = async () => (await workspace()).coverages.find((c) => c.code === "CYBER" && !c.supersededBy)!;
+  const correct = async (newEffectiveDate: string, expectedNetCents: number) =>
+    correctEffectiveDate(policyId, { coverageId: (await liveCyber()).id, newEffectiveDate, reason: "Broker keyed the wrong date", expectedNetCents }, brokerId);
+
+  /** The policyholder pays the whole amount due by card (fake Stripe, real webhook pipeline). */
+  async function payInFull() {
+    const stripe = fakeStripe();
+    const { paymentId } = await startCardPayment({ policyId, customerId: (await workspace()).customer.id }, { stripe, appUrl: "https://coverline.test" });
+    const intent = stripe.pay([...stripe.sessions.keys()][0]);
+    await handleStripeEvent(stripeEvent(`evt_${paymentId}`, "payment_intent.succeeded", intent.id), { stripe });
+  }
+
+  // GL from Jan 1 2027 (T1), Cyber added from Mar 1 (T2), everything paid: balance 0.
+  beforeEach(async () => {
+    ({ policyId } = await issuePolicy(newco({ includeCyber: false, expectedNetCents: 365000 }), brokerId, { stripe: fakeStripe() }));
+    await addCoverage(policyId, { code: "CYBER", effectiveDate: "2027-03-01", reason: "Customer asked for Cyber", expectedNetCents: 153000 }, brokerId);
+    await payInFull();
+  });
+
+  it("Preview of Feb 22 shows the old charge reversed, the new charge and +$35.00, and writes nothing", async () => {
+    const preview = await previewCorrection(policyId, { coverageId: (await liveCyber()).id, newEffectiveDate: "2027-02-22" });
+
+    expect(preview).toMatchObject({
+      lines: [
+        { type: "premium_reversal", amountCents: -153000, description: "Reversal of L-000002: Cyber Liability premium, Mar 1 2027 to Jan 1 2028 (306 days)" },
+        { type: "premium_charge", amountCents: 156500, effectiveDate: "2027-02-22", calc: { coveredDays: 313, termDays: 365 } },
+      ],
+      netCents: 3500,
+      balanceCents: 0,
+      newBalanceCents: 3500,
+    });
+    expect((await workspace()).timeline).toHaveLength(2);
+  });
+
+  it("Confirm of Feb 22 posts T3: -$1,530.00 and +$1,565.00, $35.00 due; the old charge and coverage show as replaced", async () => {
+    expect(await correct("2027-02-22", 3500)).toEqual({ transactionDisplayId: "CVL-2027-000001-T3" });
+
+    const ws = await workspace();
+    expect(ws.timeline.at(-1)).toMatchObject({
+      displayId: "CVL-2027-000001-T3",
+      type: "correct_effective_date",
+      effectiveDate: "2027-02-22",
+      reason: "Broker keyed the wrong date",
+      correctsDisplayId: "CVL-2027-000001-T2",
+      netCents: 3500,
+    });
+    expect(ws.statement.slice(-2).map((l) => [l.displayId, l.type, l.amountCents, l.balanceCents])).toEqual([
+      ["L-000004", "premium_reversal", -153000, -153000],
+      ["L-000005", "premium_charge", 156500, 3500],
+    ]);
+    expect(ws.statement.find((l) => l.displayId === "L-000002")!.reversedByDisplayId).toBe("L-000004");
+    expect(ws.coverages.map((c) => [c.code, c.effectiveDate, c.supersededBy])).toEqual([
+      ["GL", "2027-01-01", null],
+      ["CYBER", "2027-03-01", "CVL-2027-000001-T3"],
+      ["CYBER", "2027-02-22", null],
+    ]);
+    expect([ws.balanceCents, ws.payableNowCents]).toEqual([3500, 3500]);
+  });
+
+  it("Mar 8 leaves a $35.00 credit on the policy; nothing is refunded automatically", async () => {
+    await correct("2027-03-08", -3500);
+
+    const ws = await workspace();
+    expect(ws.statement.at(-1)).toMatchObject({ amountCents: 149500, calc: { coveredDays: 299 } });
+    expect([ws.balanceCents, ws.payableNowCents]).toEqual([-3500, 0]);
+    expect(ws.payments.map((p) => p.status)).toEqual(["succeeded"]);
+  });
+
+  it("a second correction reverses the first correction's charge: Feb 22 then Feb 15 is -$1,565.00, +$1,600.00", async () => {
+    await correct("2027-02-22", 3500);
+    expect(await correct("2027-02-15", 3500)).toEqual({ transactionDisplayId: "CVL-2027-000001-T4" });
+
+    const ws = await workspace();
+    expect(ws.statement.slice(-2).map((l) => [l.type, l.amountCents])).toEqual([
+      ["premium_reversal", -156500],
+      ["premium_charge", 160000],
+    ]);
+    expect(ws.statement.find((l) => l.displayId === "L-000005")!.reversedByDisplayId).toBe("L-000006");
+    expect(ws.timeline.at(-1)!.correctsDisplayId).toBe("CVL-2027-000001-T3");
+    expect(ws.balanceCents).toBe(7000);
+  });
+
+  it("refuses the same date, a date outside the term, General Liability, a changed net and a cancelled policy, writing nothing", async () => {
+    const gl = (await workspace()).coverages.find((c) => c.code === "GL")!;
+    await expect(correct("2027-03-01", 0)).rejects.toThrow(new SameDateError("Cyber Liability already starts on Mar 1 2027."));
+    await expect(correct("2026-12-31", 0)).rejects.toThrow(InvalidDateError);
+    await expect(previewCorrection(policyId, { coverageId: gl.id, newEffectiveDate: "2027-02-01" })).rejects.toThrow(InvalidCoverageError);
+    await expect(correct("2027-02-22", 9999)).rejects.toThrow(PolicyChangedError);
+    await db.update(policies).set({ status: "cancelled" }).where(eq(policies.id, policyId));
+    await expect(correct("2027-02-22", 3500)).rejects.toThrow(PolicyNotActiveError);
+    expect((await workspace()).timeline).toHaveLength(2);
   });
 });
