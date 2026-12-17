@@ -2,8 +2,10 @@
 
 import { useActionState } from "react";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { replayEvent } from "@/server/actions/eventActions";
 
+/** Replays a stored Stripe event; the result wraps under the button so the log table keeps its width. */
 export function ReplayButton({ eventId }: { eventId: string }) {
   const [state, action, pending] = useActionState(replayEvent.bind(null, eventId), null);
   return (
@@ -12,7 +14,7 @@ export function ReplayButton({ eventId }: { eventId: string }) {
         {pending ? "Replaying…" : "Replay"}
       </Button>
       {state && (
-        <span role="status" className={state.ok ? "text-xs text-ink-muted" : "text-xs text-status-failed"}>
+        <span role="status" className={cn("w-40 text-right text-xs whitespace-normal", state.ok ? "text-ink-muted" : "text-status-failed")}>
           {state.ok ? state.data.message : state.error.message}
         </span>
       )}
