@@ -1,6 +1,7 @@
 import type { Role } from "@/server/auth/session";
 import { renderStatement } from "@/pdf/Statement";
-import { getPolicyWorkspace } from "./policyService";
+import { buildStatement } from "@/domain/engine";
+import { getPolicyWorkspace, PREMIUM_TYPES, type PolicyWorkspace } from "./policyService";
 import { traceStatement } from "./traceService";
 
 /**
@@ -27,4 +28,17 @@ export async function statementForViewer(policyId: string, viewer: { role: Role;
     })),
   });
   return { pdf, fileName: `${ws.policy.policyNumber}-statement-${now.toISOString().slice(0, 10)}.pdf` };
+}
+
+/**
+ * The statement as it stood right after a transaction was recorded: the lines posted up to its own last line, with the
+ * balance and "reversed by" of that moment. Lines recorded later, and the reversals among them, are left out.
+ * Cut by ledger seq, never by a date.
+ */
+export function statementAsRecorded(ws: PolicyWorkspace, transactionDisplayId: string) {
+  const transaction = ws.timeline.find((t) => t.displayId === transactionDisplayId);
+  if (!transaction) return null;
+  const through = Math.max(...ws.statement.filter((l) => l.transactionId === transaction.id && PREMIUM_TYPES.has(l.type)).map((l) => l.seq));
+  const statement = buildStatement(ws.statement.filter((l) => l.seq <= through));
+  return { transaction, statement, laterLines: ws.statement.length - statement.length };
 }

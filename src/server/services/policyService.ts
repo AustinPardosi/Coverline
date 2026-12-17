@@ -364,7 +364,8 @@ export async function changeLimit(policyId: string, input: LimitChangeInput & { 
 }
 
 const COVERAGE_ORDER = { GL: 0, CYBER: 1 } as const;
-const PREMIUM_TYPES = new Set(["premium_charge", "premium_reversal", "return_premium"]);
+/** The lines a transaction posts itself, inside its own DB transaction (a cancellation's refund lines come later, from Stripe). */
+export const PREMIUM_TYPES = new Set(["premium_charge", "premium_reversal", "return_premium"]);
 
 /** Everything the broker's policy workspace shows, or null when there is no such policy. */
 export type CancellationInput = { cancelDate: IsoDate };

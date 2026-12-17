@@ -16,6 +16,7 @@ import { fakeMailer } from "@/server/test/fakeMailer";
 import { fakeStripe, stripeEvent } from "@/server/test/fakeStripe";
 import { pdfText } from "@/server/test/pdfText";
 import { traceStatement } from "@/server/services/traceService";
+import { statementAsRecorded } from "@/server/services/statementService";
 
 const newco = (overrides: { email?: string; includeCyber?: boolean; termStartDate?: string; expectedNetCents?: number } = {}) => ({
   customer: { legalName: "Newco Robotics Inc.", email: overrides.email ?? "founder@newco.test", city: "Oakland", state: "CA" },
@@ -336,6 +337,49 @@ describe("correct the effective date (T3): the debrief scenario", () => {
     await db.update(policies).set({ status: "cancelled" }).where(eq(policies.id, policyId));
     await expect(correct("2027-02-22", 3500)).rejects.toThrow(PolicyNotActiveError);
     expect((await workspace()).timeline).toHaveLength(2);
+  });
+});
+
+describe("statement as recorded after a transaction (the debrief scenario, then Cyber corrected to Feb 22)", () => {
+  let policyId: string;
+  const lines = (view: NonNullable<ReturnType<typeof statementAsRecorded>>) =>
+    view.statement.map((l) => [l.displayId, l.amountCents, l.balanceCents, l.reversedByDisplayId]);
+
+  beforeEach(async () => {
+    policyId = await debriefScenario(); // T1, T2, then PAY-000001 posts L-000003
+    const cyber = (await getPolicyWorkspace(policyId))!.coverages.find((c) => c.code === "CYBER" && !c.supersededBy)!;
+    await correctEffectiveDate(policyId, { coverageId: cyber.id, newEffectiveDate: "2027-02-22", reason: "Signed application says Feb 22", expectedNetCents: 3500 }, brokerId);
+  });
+
+  it("after T2 shows the Mar 1 Cyber charge live, with $5,180.00 due: the payment and the correction were recorded later", async () => {
+    const ws = (await getPolicyWorkspace(policyId))!;
+
+    const view = statementAsRecorded(ws, "CVL-2027-000001-T2")!;
+
+    expect(view.transaction).toMatchObject({ displayId: "CVL-2027-000001-T2", type: "add_coverage" });
+    expect(lines(view)).toEqual([
+      ["L-000001", 365000, 365000, null],
+      ["L-000002", 153000, 518000, null], // reversed by L-000004 today, but not yet then
+    ]);
+    expect(view.laterLines).toBe(3);
+  });
+
+  it("after T1 shows only the GL charge; after T3 shows every line, the Mar 1 charge reversed, $35.00 due", async () => {
+    const ws = (await getPolicyWorkspace(policyId))!;
+
+    expect(lines(statementAsRecorded(ws, "CVL-2027-000001-T1")!)).toEqual([["L-000001", 365000, 365000, null]]);
+    expect(lines(statementAsRecorded(ws, "CVL-2027-000001-T3")!)).toEqual([
+      ["L-000001", 365000, 365000, null],
+      ["L-000002", 153000, 518000, "L-000004"],
+      ["L-000003", -518000, 0, null],
+      ["L-000004", -153000, -153000, null],
+      ["L-000005", 156500, 3500, null],
+    ]);
+    expect(statementAsRecorded(ws, "CVL-2027-000001-T3")!.laterLines).toBe(0);
+  });
+
+  it("a transaction that is not on this policy gives nothing", async () => {
+    expect(statementAsRecorded((await getPolicyWorkspace(policyId))!, "CVL-2027-000009-T1")).toBeNull();
   });
 });
 

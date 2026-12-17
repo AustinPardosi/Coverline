@@ -20,7 +20,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { GL_LIMITS, RATING_V1 } from "@/domain/rating";
 import { DEMO_PASSWORD } from "@/lib/demo";
-import { DOCUMENT_KIND, formatDate, formatMoment, formatMoney, stripeDashboardUrl } from "@/lib/format";
+import { DOCUMENT_KIND, formatDate, formatMoment, formatMoney, stripeDashboardUrl, TRANSACTION_LABEL } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { checkEmails, resendEmail } from "@/server/actions/emailActions";
 import { addCoverage, cancelPolicy, changeLimit, correctEffectiveDate, previewAddCoverage, previewCancellation, previewCorrection, previewLimitChange } from "@/server/actions/policyActions";
@@ -30,6 +30,7 @@ import { getAi } from "@/server/integrations/openrouter";
 import { getOpenSuggestion, type Suggestion } from "@/server/services/aiService";
 import { listCertificates } from "@/server/services/certificateService";
 import { getPolicyWorkspace } from "@/server/services/policyService";
+import { statementAsRecorded } from "@/server/services/statementService";
 import { traceStatement } from "@/server/services/traceService";
 
 function StripeLink({ id }: { id: string | null }) {
@@ -66,10 +67,11 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
 
 export default async function PolicyWorkspacePage({ params, searchParams }: PageProps<"/broker/policies/[id]">) {
   await requireRole("broker");
-  const [{ id }, { issued, suggestion: suggestionId }] = await Promise.all([params, searchParams]);
+  const [{ id }, { issued, suggestion: suggestionId, asRecorded }] = await Promise.all([params, searchParams]);
   const ws = await getPolicyWorkspace(id);
   if (!ws) notFound();
   const certificates = await listCertificates(ws.policy.id);
+  const then = typeof asRecorded === "string" ? statementAsRecorded(ws, asRecorded) : null; // the statement as it stood after an earlier transaction
   const { policy, customer } = ws;
   const cancelled = policy.status === "cancelled";
   const lastDay = new Date(Date.parse(policy.termEnd) - 86_400_000).toISOString().slice(0, 10); // the term end itself is not covered
@@ -424,7 +426,7 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
         )}
       </Section>
 
-      <Tabs defaultValue="timeline">
+      <Tabs defaultValue={then ? "statement" : "timeline"} id="history">
         <TabsList>
           <TabsTrigger value="timeline">
             <GitCommitVertical />
@@ -447,13 +449,51 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
           <PolicyTimeline timeline={ws.timeline} />
         </TabsContent>
         <TabsContent value="statement" className="space-y-3">
-          {ws.statement.length > 0 && (
-            <a href={`/api/policies/${ws.policy.id}/statement`} target="_blank" rel="noreferrer" className="ml-auto flex w-fit items-center gap-1.5 text-sm font-medium text-brand hover:underline">
-              <Download className="size-4" strokeWidth={1.75} />
-              Statement PDF (policyholder&apos;s view)
-            </a>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            {ws.timeline.length > 1 && (
+              <nav aria-label="Show the statement as recorded" className="flex flex-wrap items-center gap-1.5 text-sm">
+                <span className="text-ink-muted">As recorded:</span>
+                {[{ label: "Now", href: "", current: !then, title: "Every line recorded so far" }]
+                  .concat(
+                    ws.timeline.map((t) => ({
+                      label: t.displayId.split("-").at(-1)!,
+                      href: `asRecorded=${t.displayId}`,
+                      current: then?.transaction.id === t.id,
+                      title: `Right after ${t.displayId} (${TRANSACTION_LABEL[t.type]}) was recorded, ${formatMoment(t.recordedAt)}`,
+                    })),
+                  )
+                  .map((o) => (
+                    <a
+                      key={o.label}
+                      href={`?${o.href}#history`}
+                      title={o.title}
+                      aria-current={o.current ? "true" : undefined}
+                      className={cn(
+                        "rounded-sm border px-2 py-0.5 font-mono text-xs",
+                        o.current ? "border-brand bg-brand text-white" : "border-line-strong text-ink hover:border-brand hover:text-brand",
+                      )}
+                    >
+                      {o.label}
+                    </a>
+                  ))}
+              </nav>
+            )}
+            {ws.statement.length > 0 && (
+              <a href={`/api/policies/${ws.policy.id}/statement`} target="_blank" rel="noreferrer" className="ml-auto flex w-fit items-center gap-1.5 text-sm font-medium text-brand hover:underline">
+                <Download className="size-4" strokeWidth={1.75} />
+                Statement PDF (policyholder&apos;s view)
+              </a>
+            )}
+          </div>
+          {then && (
+            <p className="rounded-md border border-brand/30 bg-brand-tint px-3 py-2 text-sm">
+              As recorded right after <span className="font-mono text-xs">{then.transaction.displayId}</span> ({TRANSACTION_LABEL[then.transaction.type]}), {formatMoment(then.transaction.recordedAt)}.{" "}
+              {then.laterLines > 0
+                ? `${then.laterLines} later line${then.laterLines === 1 ? " is" : "s are"} hidden, so a charge reversed since then shows as live.`
+                : "Nothing has been recorded since."}
+            </p>
           )}
-          <StatementTable rows={ws.statement} traces={traceStatement(ws, "broker")} />
+          <StatementTable rows={then?.statement ?? ws.statement} traces={traceStatement(then ? { ...ws, statement: then.statement } : ws, "broker")} />
         </TabsContent>
         <TabsContent value="documents" className="space-y-3">
           <div className="flex items-center justify-between gap-4">

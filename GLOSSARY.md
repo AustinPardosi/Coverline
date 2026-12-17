@@ -36,6 +36,10 @@ _Avoid_: start date (ambiguous), date
 When Coverline learned of a change. Always the real moment it was entered; it can be earlier or later than the effective date.
 _Avoid_: created date, booking date
 
+**As recorded**:
+The statement as it stood right after a transaction was recorded: only the lines posted up to it, with the balance and reversals of that moment. A charge reversed later shows as live.
+_Avoid_: as of (ambiguous between effective and recorded), snapshot
+
 **Transaction**:
 One recorded change to a policy: new business, add coverage, correction, limit change or cancellation.
 _Avoid_: change, event (an event is a message from Stripe)

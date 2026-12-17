@@ -2,6 +2,12 @@
 
 Newest at the top. Times are local (WIB, UTC+7). Entries marked "planning" were made on 2026-12-17 while writing the spec, before the 48-hour trial window started; their exact times were not recorded.
 
+## 2026-12-18 05:16 · The statement as recorded after any transaction
+Effective dates and recorded dates are kept apart everywhere, so the broker can now see the statement as it stood right after any earlier transaction: the question an auditor or a disputing customer asks ("what did you bill us before the correction?").
+- **Cut by ledger seq, at the transaction's own last line** (its charges, reversals and return premiums, posted in its own DB transaction). Payments recorded before it are in; anything recorded after it, including the refund a cancellation starts, is out. Never by a date: lines are ordered by `seq`.
+- **Recomputed for that moment.** Running balance and "reversed by" come from the lines in the cut only, so a charge a later correction reverses shows as live. The trace drawer reads the same cut.
+- **Transactions, not a free date picker.** Every demo line is recorded within minutes, so a calendar would show the same statement for every day; the transactions are the moments that matter. Broker only, on screen; the policyholder's statement and its PDF stay as of now.
+
 ## 2026-12-18 05:08 · Change General Liability's limits mid-term, by reverse-and-rebill
 A customer's new contract often asks for higher limits partway through the year. The spec has no limit options, so these choices are ours:
 - **Two options, GL only.** $1M per occurrence / $2M aggregate at $3,650.00 a year (`RATING_V1`), and $2M / $4M at $5,475.00, 1.5 times, an assumed increased-limits factor. Cyber keeps its one limit.
