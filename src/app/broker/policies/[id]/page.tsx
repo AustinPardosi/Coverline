@@ -1,4 +1,4 @@
-import { Ban, CalendarClock, CalendarDays, ChevronRight, CircleCheck, CreditCard, FileText, GitCommitVertical, Plus, ScrollText } from "lucide-react";
+import { Ban, CalendarClock, CalendarDays, ChevronRight, CircleCheck, CreditCard, Download, FileText, GitCommitVertical, Plus, ScrollText } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
@@ -307,7 +307,6 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
                 <TableHead className="text-right">Amount</TableHead>
                 <TableHead>Started</TableHead>
                 <TableHead>Stripe said</TableHead>
-                <TableHead />
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -325,8 +324,10 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
                     <Money cents={p.amountCents} />
                   </TableCell>
                   <TableCell className="text-ink-muted">{formatMoment(p.createdAt)}</TableCell>
-                  <TableCell className="max-w-xs whitespace-normal text-ink-muted">{p.failureMessage ?? ""}</TableCell>
-                  <TableCell>{p.status === "pending" && p.method === "us_bank_account" && <CancelPendingPaymentButton paymentId={p.id} />}</TableCell>
+                  <TableCell className="max-w-xs whitespace-normal text-ink-muted">
+                    {/* a pending bank debit: Stripe has said nothing yet, so its cancel (and a refusal) sits here */}
+                    {p.status === "pending" && p.method === "us_bank_account" ? <CancelPendingPaymentButton paymentId={p.id} /> : (p.failureMessage ?? "")}
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>
@@ -394,7 +395,13 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
         <TabsContent value="timeline">
           <PolicyTimeline timeline={ws.timeline} />
         </TabsContent>
-        <TabsContent value="statement">
+        <TabsContent value="statement" className="space-y-3">
+          {ws.statement.length > 0 && (
+            <a href={`/api/policies/${ws.policy.id}/statement`} target="_blank" rel="noreferrer" className="ml-auto flex w-fit items-center gap-1.5 text-sm font-medium text-brand hover:underline">
+              <Download className="size-4" strokeWidth={1.75} />
+              Statement PDF (policyholder&apos;s view)
+            </a>
+          )}
           <StatementTable rows={ws.statement} traces={traceStatement(ws, "broker")} />
         </TabsContent>
         <TabsContent value="documents" className="space-y-3">

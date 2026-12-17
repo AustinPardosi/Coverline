@@ -13,6 +13,7 @@ import { addCoverage, cancelPolicy, correctEffectiveDate, getPolicyWorkspace, is
 import { fakeMailer } from "@/server/test/fakeMailer";
 import { fakeStripe, stripeEvent } from "@/server/test/fakeStripe";
 import { pdfText } from "@/server/test/pdfText";
+import { statementForViewer } from "@/server/services/statementService";
 
 const SUBJECT = "Your policy CVL-2027-000001 is active [CVL-2027-000001-T1]";
 const newco = { customer: { legalName: "Newco Robotics Inc.", email: "founder@newco.test", city: "Oakland", state: "CA" }, termStartDate: "2027-01-01", includeCyber: true, expectedNetCents: 547500 };
@@ -243,5 +244,40 @@ describe("endorsements and the cancellation notice (T2 to T4)", () => {
       ["DOC-000002", "endorsement", null],
     ]);
     expect(mailer.sent).toHaveLength(0);
+  });
+});
+
+describe("statement PDF (on request, as of now)", () => {
+  it("every line in the policyholder's words with its formula and running balance, the replaced charge marked, and what is due", async () => {
+    const stripe = fakeStripe();
+    const { policyId } = await issuePolicy({ ...newco, includeCyber: false, expectedNetCents: 365000 }, brokerId, { stripe, mailer: fakeMailer() });
+    await addCoverage(policyId, { code: "CYBER", effectiveDate: "2027-03-01", reason: "Customer asked for Cyber", expectedNetCents: 153000 }, brokerId, { email: false });
+    const cyber = (await getPolicyWorkspace(policyId))!.coverages.find((c) => c.code === "CYBER" && !c.supersededBy)!;
+    await correctEffectiveDate(policyId, { coverageId: cyber.id, newEffectiveDate: "2027-02-22", reason: "Signed application says Feb 22", expectedNetCents: 3500 }, brokerId, { email: false });
+    const owner = { role: "policyholder" as const, customerId: (await getPolicyWorkspace(policyId))!.customer.id };
+
+    const statement = (await statementForViewer(policyId, owner, new Date("2026-12-18T04:30:00Z")))!;
+
+    expect(statement.fileName).toBe("CVL-2027-000001-statement-2026-12-18.pdf");
+    const text = await pdfText(statement.pdf);
+    for (const expected of [
+      "Statement",
+      "statement as of Dec 18, 2026, 04:30 UTC",
+      "Newco Robotics Inc.",
+      "General Liability premium",
+      "$3,650.00 × 365 ÷ 365 = $3,650.00",
+      "Replaced by the correction below",
+      "Earlier Cyber Liability charge taken back",
+      "-($1,825.00 × 306 ÷ 365) = -$1,530.00",
+      "$1,825.00 × 313 ÷ 365 = $1,565.00",
+      "$5,215.00", // the running balance after the last line
+      "Amount due $5,215.00",
+    ]) {
+      expect(text).toContain(expected);
+    }
+    expect(text).not.toContain("L-0000"); // no internal line IDs on the policyholder's document
+    expect(await statementForViewer(policyId, broker)).not.toBeNull();
+    expect(await statementForViewer(policyId, { role: "policyholder", customerId: "00000000-0000-4000-8000-000000000000" })).toBeNull();
+    expect(await statementForViewer("not-a-uuid", broker)).toBeNull();
   });
 });

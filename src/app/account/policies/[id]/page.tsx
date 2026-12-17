@@ -83,7 +83,17 @@ export default async function Page({ params }: PageProps<"/account/policies/[id]
         </ol>
       </Section>
 
-      <Section title="Statement">
+      <Section
+        title="Statement"
+        aside={
+          lines.length > 0 && (
+            <a href={`/api/policies/${policy.id}/statement`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-sm font-medium text-brand hover:underline">
+              <Download className="size-4" strokeWidth={1.75} />
+              Download statement (PDF)
+            </a>
+          )
+        }
+      >
         {lines.length > 0 && getAi() !== null && <ExplainBill policyId={policy.id} />}
         {lines.length === 0 ? (
           <EmptyState icon={<ScrollText />}>Nothing on your statement yet.</EmptyState>

@@ -5,11 +5,11 @@ import { formatFormula, formatMoment, formatMoney } from "@/lib/format";
 
 // Built-in Helvetica covers WinAnsi only: it has no "−" (U+2212), so amounts and formulas print an ASCII "-".
 Font.registerHyphenationCallback((word) => [word]); // wrap at spaces, never "ag-gregate"
-const ascii = (text: string) => text.replaceAll("−", "-");
+export const ascii = (text: string) => text.replaceAll("−", "-");
 export const money = (cents: Cents, signed = false) => ascii(formatMoney(cents, { signed }));
 
 export type Insured = { legalName: string; addressLine1?: string | null; city?: string | null; state?: string | null; postalCode?: string | null };
-export type Head = { policyNumber: string; transactionDisplayId: string; recordedAt: Date; insured: Insured };
+export type Head = { policyNumber: string; transactionDisplayId?: string; recordedAt: Date; insured: Insured }; // no transaction: a statement as of recordedAt
 export type Line = { description: string; calc: Calc | null; amountCents: Cents; type?: string }; // type: a reversal's formula is −(…)
 
 // Design-system colours: ink, ink-muted, brand teal, line, marigold.
@@ -43,7 +43,7 @@ function Mark() {
   );
 }
 
-/** Every Coverline document: the sandbox banner, its title, the transaction that made it, the insured, a footer. */
+/** Every Coverline document: the sandbox banner, its title, the transaction that made it (or the moment of a statement), the insured, a footer. */
 export function Frame({ title, head, children }: { title: string; head: Head; children: ReactNode }) {
   const { insured } = head;
   const address = [insured.addressLine1, [insured.city, insured.state].filter(Boolean).join(", "), insured.postalCode].filter(Boolean).join(" · ");
@@ -55,13 +55,15 @@ export function Frame({ title, head, children }: { title: string; head: Head; ch
           <Text style={s.banner}>Coverline test sandbox. This is a demo document, not real insurance.</Text>
         </View>
         <Text style={s.title}>{title}</Text>
-        <Text style={s.muted}>{`Startup Liability · policy ${head.policyNumber} · transaction ${head.transactionDisplayId} recorded ${formatMoment(head.recordedAt)}`}</Text>
+        <Text style={s.muted}>
+          {`Startup Liability · policy ${head.policyNumber} · ${head.transactionDisplayId ? `transaction ${head.transactionDisplayId} recorded` : "statement as of"} ${formatMoment(head.recordedAt)}`}
+        </Text>
         <Section label="Named insured">
           <Text>{insured.legalName}</Text>
           {address && <Text style={s.muted}>{address}</Text>}
         </Section>
         {children}
-        <Text style={s.footer} fixed>{`${head.policyNumber} · ${head.transactionDisplayId} · Coverline (test sandbox)`}</Text>
+        <Text style={s.footer} fixed>{`${head.policyNumber} · ${head.transactionDisplayId ?? "Statement"} · Coverline (test sandbox)`}</Text>
       </Page>
     </Document>
   );

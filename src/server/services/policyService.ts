@@ -444,6 +444,10 @@ export async function getPolicyWorkspace(policyId: string) {
       legalName: customer.legalName,
       email: customer.email,
       stripeCustomerId: customer.stripeCustomerId,
+      addressLine1: customer.addressLine1, // the insured block of a statement PDF
+      city: customer.city,
+      state: customer.state,
+      postalCode: customer.postalCode,
     },
     balanceCents: sum(lines),
     payableNowCents: payableNowCents({ entries: lines, payments: paymentRows }),
