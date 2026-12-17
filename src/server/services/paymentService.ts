@@ -1,0 +1,173 @@
+import { and, eq, sql } from "drizzle-orm";
+import { payableNowCents } from "@/domain/engine";
+import { NotFoundError, NothingToPayError, StripeUnavailableError } from "@/domain/errors";
+import { db } from "@/server/db/client";
+import { ledgerEntries, payments, policies } from "@/server/db/schema";
+import { idempotencyKey, type StripeCheckoutSession, type StripeGateway, type StripePaymentIntent } from "@/server/integrations/stripe";
+import { ensureStripeCustomer } from "./customerService";
+import { logOutbound } from "./eventService";
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type Payment = typeof payments.$inferSelect;
+type PaymentStatus = Payment["status"];
+export type ApplyOutcome = "processed" | "already_applied" | "ignored_stale";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** What the policyholder can pay now: amount due minus payments still pending. */
+async function payableNow(policyId: string) {
+  const [entries, rows] = await Promise.all([
+    db.select({ amountCents: ledgerEntries.amountCents }).from(ledgerEntries).where(eq(ledgerEntries.policyId, policyId)),
+    db.select({ amountCents: payments.amountCents, status: payments.status }).from(payments).where(eq(payments.policyId, policyId)),
+  ]);
+  return payableNowCents({ entries, payments: rows });
+}
+
+/**
+ * "Pay by card": an open payment row for the whole payable amount, then a fresh Checkout Session
+ * carrying the row's ID. Every click is a new row, a new session and a new idempotency key.
+ */
+export async function startCardPayment(input: { policyId: string; customerId: string }, deps: { stripe: StripeGateway; appUrl: string }) {
+  const [policy] = UUID.test(input.policyId)
+    ? await db.select().from(policies).where(and(eq(policies.id, input.policyId), eq(policies.customerId, input.customerId)))
+    : [];
+  if (!policy) throw new NotFoundError();
+  const amountCents = await payableNow(policy.id);
+  if (amountCents <= 0) throw new NothingToPayError();
+  const stripeCustomerId = await ensureStripeCustomer(policy.customerId, deps.stripe);
+  if (!stripeCustomerId) throw new StripeUnavailableError();
+
+  const [payment] = await db.insert(payments).values({ policyId: policy.id, amountCents, method: "card" }).returning();
+  const params = {
+    mode: "payment" as const,
+    allowed_payment_method_types: ["card" as const],
+    adaptive_pricing: { enabled: false },
+    customer: stripeCustomerId,
+    line_items: [{ quantity: 1, price_data: { currency: "usd", unit_amount: amountCents, product_data: { name: `Premium for ${policy.policyNumber}` } } }],
+    payment_intent_data: { metadata: { payment_id: payment.id } },
+    metadata: { payment_id: payment.id },
+    success_url: `${deps.appUrl}/account/payments/return?payment=${payment.id}`,
+    cancel_url: `${deps.appUrl}/account/policies/${policy.id}`,
+  };
+  const key = idempotencyKey(payment, "create");
+  let session: StripeCheckoutSession;
+  try {
+    session = await deps.stripe.checkout.sessions.create(params, { idempotencyKey: key });
+  } catch (error) {
+    // The customer never saw a session; if Stripe made one anyway, it expires and finds this row by metadata.
+    await db.update(payments).set({ status: "canceled", updatedAt: sql`now()` }).where(eq(payments.id, payment.id));
+    const message = error instanceof Error ? error.message : String(error);
+    await logOutbound({ provider: "stripe", type: "POST /v1/checkout/sessions", externalId: key, payload: { request: params }, error: message, paymentId: payment.id });
+    throw new StripeUnavailableError();
+  }
+  await db.update(payments).set({ stripeCheckoutSessionId: session.id, updatedAt: sql`now()` }).where(eq(payments.id, payment.id));
+  await logOutbound({ provider: "stripe", type: "POST /v1/checkout/sessions", externalId: session.id, payload: { request: params, idempotencyKey: key }, paymentId: payment.id });
+  return { paymentId: payment.id, url: session.url! };
+}
+
+/** The payment a Stripe object belongs to: by its Stripe ID, else by our ID in its metadata. Null = not in this database. */
+async function findPayment(tx: Tx, by: { intentId?: string; sessionId?: string; paymentId?: string }) {
+  const stripeId = by.intentId ? eq(payments.stripePaymentIntentId, by.intentId) : eq(payments.stripeCheckoutSessionId, by.sessionId!);
+  const [found] = await tx.select().from(payments).where(stripeId);
+  if (found) return found;
+  if (!by.paymentId || !UUID.test(by.paymentId)) return null;
+  const [byMetadata] = await tx.select().from(payments).where(eq(payments.id, by.paymentId));
+  return byMetadata ?? null;
+}
+
+/** Lock the payment's policy (every ledger write does), then read the payment again under the lock. */
+async function lockPayment(tx: Tx, payment: Payment) {
+  await tx.select({ id: policies.id }).from(policies).where(eq(policies.id, payment.policyId)).for("update");
+  const [fresh] = await tx.select().from(payments).where(eq(payments.id, payment.id));
+  return fresh;
+}
+
+// Payments move forward only. failed -> succeeded is the same PaymentIntent paid on a second try.
+const FORWARD: Record<PaymentStatus, PaymentStatus[]> = {
+  open: ["pending", "succeeded", "failed", "canceled"],
+  pending: ["succeeded", "failed", "canceled"],
+  failed: ["succeeded"],
+  succeeded: [],
+  canceled: [],
+};
+
+function statusOf(intent: StripePaymentIntent): PaymentStatus | null {
+  if (intent.status === "succeeded") return "succeeded";
+  if (intent.status === "processing") return "pending";
+  if (intent.status === "canceled") return "canceled";
+  if (intent.status === "requires_payment_method" && intent.last_payment_error) return "failed";
+  return null; // not paid yet: nothing to record
+}
+
+/** Compare-and-set the payment's status; on success, post its payment line in the same transaction. */
+async function moveTo(tx: Tx, payment: Payment, to: PaymentStatus | null, extra: Partial<Payment> = {}): Promise<ApplyOutcome> {
+  if (to === payment.status) return "already_applied";
+  if (!to || !FORWARD[payment.status].includes(to)) return "ignored_stale";
+  const moved = await tx
+    .update(payments)
+    .set({ ...extra, status: to, updatedAt: sql`now()` })
+    .where(and(eq(payments.id, payment.id), eq(payments.status, payment.status)))
+    .returning({ id: payments.id });
+  if (moved.length === 0) throw new Error(`${payment.displayId} changed while applying; Stripe's retry will apply it again`);
+  if (to === "succeeded") {
+    await tx
+      .insert(ledgerEntries)
+      .values({
+        policyId: payment.policyId,
+        type: "payment",
+        amountCents: -payment.amountCents,
+        effectiveDate: sql`(now() at time zone 'utc')::date`,
+        paymentId: payment.id,
+        description: `Payment ${payment.displayId} by ${payment.method === "us_bank_account" ? "bank" : "card"}`,
+      })
+      .onConflictDoNothing({ target: ledgerEntries.paymentId, where: sql`type = 'payment'` }); // already posted
+  }
+  return "processed";
+}
+
+/**
+ * Apply a PaymentIntent retrieved from Stripe. The webhook and every action that gets a PaymentIntent
+ * back (bank confirm, cancel) use this, so whichever comes second finds it already applied.
+ */
+export async function applyPaymentIntent(tx: Tx, intent: StripePaymentIntent) {
+  const found = await findPayment(tx, { intentId: intent.id, paymentId: intent.metadata?.payment_id });
+  if (!found) return { outcome: "ignored_unknown" as const, paymentId: null };
+  const payment = await lockPayment(tx, found);
+  if (intent.amount !== payment.amountCents || intent.currency !== "usd") {
+    throw new Error(`Stripe ${intent.id} is ${intent.amount} ${intent.currency}, ${payment.displayId} is ${payment.amountCents} usd`);
+  }
+  const failed = statusOf(intent) === "failed";
+  const outcome = await moveTo(tx, payment, statusOf(intent), {
+    stripePaymentIntentId: intent.id,
+    failureCode: failed ? (intent.last_payment_error?.code ?? null) : null,
+    failureMessage: failed ? (intent.last_payment_error?.message ?? null) : null,
+  });
+  return { outcome, paymentId: payment.id };
+}
+
+/** completed: remember the PaymentIntent (its own event posts the money). expired: the open payment is canceled. */
+export async function applyCheckoutSession(tx: Tx, session: StripeCheckoutSession) {
+  const found = await findPayment(tx, { sessionId: session.id, paymentId: session.metadata?.payment_id });
+  if (!found) return { outcome: "ignored_unknown" as const, paymentId: null };
+  const payment = await lockPayment(tx, found);
+  if (session.status === "expired") return { outcome: await moveTo(tx, payment, "canceled"), paymentId: payment.id };
+
+  const intentId = typeof session.payment_intent === "string" ? session.payment_intent : (session.payment_intent?.id ?? null);
+  if (!intentId || payment.stripePaymentIntentId === intentId) return { outcome: "already_applied" as const, paymentId: payment.id };
+  await tx
+    .update(payments)
+    .set({ stripeCheckoutSessionId: session.id, stripePaymentIntentId: intentId, updatedAt: sql`now()` })
+    .where(eq(payments.id, payment.id));
+  return { outcome: "processed" as const, paymentId: payment.id };
+}
+
+/** The policyholder's view of one of their payments, or null when it is not theirs. */
+export async function getPaymentForCustomer(paymentId: string, customerId: string) {
+  if (!UUID.test(paymentId)) return null;
+  const [row] = await db
+    .select({ payment: payments, policyNumber: policies.policyNumber })
+    .from(payments)
+    .innerJoin(policies, eq(policies.id, payments.policyId))
+    .where(and(eq(payments.id, paymentId), eq(policies.customerId, customerId)));
+  return row ?? null;
+}

@@ -12,6 +12,19 @@ export type StripeCustomers = {
   customers: { create(params: Stripe.CustomerCreateParams, options: Stripe.RequestOptions): Promise<{ id: string }> };
 };
 
+export type StripePaymentIntent = Pick<Stripe.PaymentIntent, "id" | "status" | "amount" | "amount_received" | "currency" | "metadata" | "last_payment_error">;
+export type StripeCheckoutSession = Pick<Stripe.Checkout.Session, "id" | "url" | "status" | "payment_intent" | "metadata">;
+
+export type StripeGateway = StripeCustomers & {
+  checkout: {
+    sessions: {
+      create(params: Stripe.Checkout.SessionCreateParams, options: Stripe.RequestOptions): Promise<StripeCheckoutSession>;
+      retrieve(id: string): Promise<StripeCheckoutSession>;
+    };
+  };
+  paymentIntents: { retrieve(id: string): Promise<StripePaymentIntent> };
+};
+
 /**
  * Idempotency-Key for one Stripe POST. Display IDs alone repeat across `db:reset` and between dev and
  * production (same Stripe sandbox), and Stripe replays a key's first response for 24 hours, so the

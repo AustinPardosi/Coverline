@@ -1,0 +1,223 @@
+// Service seam: card payments and the Stripe webhook pipeline, on the Neon test branch with a fake Stripe.
+import { hash } from "bcryptjs";
+import { beforeEach, describe, expect, it } from "vitest";
+import { NotFoundError, NothingToPayError } from "@/domain/errors";
+import { DEMO_PASSWORD } from "@/lib/demo";
+import { db } from "@/server/db/client";
+import { users } from "@/server/db/schema";
+import { truncateAll } from "@/server/db/truncate";
+import type { StripePaymentIntent } from "@/server/integrations/stripe";
+import { handleStripeEvent, listIntegrationEvents } from "@/server/services/eventService";
+import { startCardPayment } from "@/server/services/paymentService";
+import { getPolicyWorkspace, issuePolicy } from "@/server/services/policyService";
+import { fakeStripe, stripeEvent } from "@/server/test/fakeStripe";
+
+const APP_URL = "https://coverline.test";
+let policyId: string;
+let customerId: string;
+
+beforeEach(async () => {
+  await truncateAll(db);
+  const [broker] = await db
+    .insert(users)
+    .values({ email: "broker@coverline.test", passwordHash: await hash(DEMO_PASSWORD, 4), role: "broker", name: "Jordan Lee" })
+    .returning();
+  const customer = { legalName: "Newco Robotics Inc.", email: "founder@newco.test" };
+  ({ policyId } = await issuePolicy({ customer, termStartDate: "2027-01-01", includeCyber: false, expectedNetCents: 365000 }, broker.id, { stripe: fakeStripe() }));
+  customerId = (await getPolicyWorkspace(policyId))!.customer.id;
+});
+
+/** The policyholder clicks "Pay by card". */
+async function checkout(stripe = fakeStripe()) {
+  const { paymentId, url } = await startCardPayment({ policyId, customerId }, { stripe, appUrl: APP_URL });
+  return { stripe, paymentId, url, sessionId: [...stripe.sessions.keys()].at(-1)! };
+}
+
+const workspace = async () => (await getPolicyWorkspace(policyId))!;
+const paymentLines = async () => (await workspace()).statement.filter((r) => r.type === "payment");
+const inbound = async () =>
+  (await listIntegrationEvents()).filter((e) => e.direction === "inbound").map((e) => [e.externalId, e.outcome, e.deliveryCount]);
+
+describe("startCardPayment", () => {
+  it("writes an open payment for the payable amount, then opens a Checkout Session exactly as specified", async () => {
+    const { stripe, paymentId, url } = await checkout();
+
+    expect((await workspace()).payments).toMatchObject([
+      { id: paymentId, displayId: "PAY-000001", amountCents: 365000, method: "card", status: "open", stripeCheckoutSessionId: "cs_test_1" },
+    ]);
+    expect(stripe.calls).toEqual([
+      {
+        method: "checkout.sessions.create",
+        params: {
+          mode: "payment",
+          allowed_payment_method_types: ["card"],
+          adaptive_pricing: { enabled: false },
+          customer: "cus_test_1",
+          line_items: [{ quantity: 1, price_data: { currency: "usd", unit_amount: 365000, product_data: { name: "Premium for CVL-2027-000001" } } }],
+          payment_intent_data: { metadata: { payment_id: paymentId } },
+          metadata: { payment_id: paymentId },
+          success_url: `${APP_URL}/account/payments/return?payment=${paymentId}`,
+          cancel_url: `${APP_URL}/account/policies/${policyId}`,
+        },
+        options: { idempotencyKey: `PAY-000001:create:${paymentId}` },
+      },
+    ]);
+    expect(url).toBe("https://checkout.stripe.test/cs_test_1");
+    expect(await listIntegrationEvents()).toContainEqual(
+      expect.objectContaining({ direction: "outbound", type: "POST /v1/checkout/sessions", externalId: "cs_test_1", outcome: "processed", paymentId }),
+    );
+  });
+
+  it("every click is a new payment row with a fresh session and its own key", async () => {
+    const stripe = fakeStripe();
+    await checkout(stripe);
+    await checkout(stripe);
+
+    expect((await workspace()).payments.map((p) => [p.displayId, p.status, p.stripeCheckoutSessionId])).toEqual([
+      ["PAY-000001", "open", "cs_test_1"],
+      ["PAY-000002", "open", "cs_test_2"],
+    ]);
+    const keys = stripe.calls.map((c) => (c.options as { idempotencyKey: string }).idempotencyKey);
+    expect(new Set(keys).size).toBe(2);
+  });
+
+  it("refuses a policy that belongs to another customer", async () => {
+    const stranger = "00000000-0000-0000-0000-000000000000";
+    await expect(startCardPayment({ policyId, customerId: stranger }, { stripe: fakeStripe(), appUrl: APP_URL })).rejects.toThrow(NotFoundError);
+  });
+});
+
+describe("handleStripeEvent", () => {
+  it("payment_intent.succeeded: payment found through metadata, one payment line, balance $0.00", async () => {
+    const { stripe, paymentId, sessionId } = await checkout();
+    const intent = stripe.pay(sessionId);
+    expect((await workspace()).payments[0].stripePaymentIntentId).toBeNull(); // Checkout makes the PaymentIntent later
+
+    expect(await handleStripeEvent(stripeEvent("evt_1", "payment_intent.succeeded", intent.id), { stripe })).toEqual({ status: 200, outcome: "processed" });
+
+    const ws = await workspace();
+    expect(ws.payments[0]).toMatchObject({ id: paymentId, status: "succeeded", stripePaymentIntentId: intent.id });
+    expect(ws.balanceCents).toBe(0);
+    expect(await paymentLines()).toMatchObject([{ amountCents: -365000, balanceCents: 0, paymentId, description: "Payment PAY-000001 by card" }]);
+    expect(await listIntegrationEvents()).toContainEqual(expect.objectContaining({ externalId: "evt_1", type: "payment_intent.succeeded", paymentId }));
+  });
+
+  it("the same event delivered twice: one payment line, delivery_count 2", async () => {
+    const { stripe, sessionId } = await checkout();
+    const event = stripeEvent("evt_1", "payment_intent.succeeded", stripe.pay(sessionId).id);
+
+    await handleStripeEvent(event, { stripe });
+    expect(await handleStripeEvent(event, { stripe })).toEqual({ status: 200, outcome: "processed" });
+
+    expect(await paymentLines()).toHaveLength(1);
+    expect(await inbound()).toEqual([["evt_1", "processed", 2]]);
+  });
+
+  it("an error rolls back and is stored as error with a 500; Stripe's retry processes it", async () => {
+    const { stripe, sessionId } = await checkout();
+    const event = stripeEvent("evt_1", "payment_intent.succeeded", stripe.pay(sessionId).id);
+    const retrieve = stripe.paymentIntents.retrieve;
+    stripe.paymentIntents.retrieve = async () => {
+      throw new Error("Stripe timed out");
+    };
+
+    expect(await handleStripeEvent(event, { stripe })).toEqual({ status: 500, outcome: "error" });
+    expect(await listIntegrationEvents()).toContainEqual(expect.objectContaining({ externalId: "evt_1", outcome: "error", error: "Stripe timed out" }));
+    expect((await workspace()).balanceCents).toBe(365000);
+
+    stripe.paymentIntents.retrieve = retrieve;
+    expect(await handleStripeEvent(event, { stripe })).toEqual({ status: 200, outcome: "processed" });
+    expect(await inbound()).toEqual([["evt_1", "processed", 2]]);
+    expect((await workspace()).balanceCents).toBe(0);
+  });
+
+  it("an amount that does not match the payment is an error, not a silent fix", async () => {
+    const { stripe, sessionId } = await checkout();
+    const intent = stripe.pay(sessionId, "succeeded", { amount: 100, amount_received: 100 });
+
+    expect(await handleStripeEvent(stripeEvent("evt_1", "payment_intent.succeeded", intent.id), { stripe })).toEqual({ status: 500, outcome: "error" });
+    expect((await workspace()).payments[0].status).toBe("open");
+    expect(await paymentLines()).toEqual([]);
+  });
+
+  it("ignored_stale: a processing PaymentIntent after the payment succeeded changes nothing", async () => {
+    const { stripe, sessionId } = await checkout();
+    const intent = stripe.pay(sessionId);
+    await handleStripeEvent(stripeEvent("evt_1", "payment_intent.succeeded", intent.id), { stripe });
+    stripe.intents.set(intent.id, { ...intent, status: "processing" });
+
+    expect(await handleStripeEvent(stripeEvent("evt_2", "payment_intent.processing", intent.id), { stripe })).toEqual({ status: 200, outcome: "ignored_stale" });
+    expect((await workspace()).payments[0].status).toBe("succeeded");
+    expect(await paymentLines()).toHaveLength(1);
+  });
+
+  it("ignored_unknown with a 200: a PaymentIntent for a payment this database does not have", async () => {
+    const stripe = fakeStripe();
+    const other: StripePaymentIntent = { id: "pi_elsewhere", status: "succeeded", amount: 100, amount_received: 100, currency: "usd", metadata: { payment_id: "00000000-0000-0000-0000-000000000000" }, last_payment_error: null };
+    stripe.intents.set(other.id, other);
+    stripe.intents.set("pi_no_metadata", { ...other, id: "pi_no_metadata", metadata: {} });
+
+    expect(await handleStripeEvent(stripeEvent("evt_1", "payment_intent.succeeded", "pi_elsewhere"), { stripe })).toEqual({ status: 200, outcome: "ignored_unknown" });
+    expect(await handleStripeEvent(stripeEvent("evt_2", "payment_intent.succeeded", "pi_no_metadata"), { stripe })).toEqual({ status: 200, outcome: "ignored_unknown" });
+  });
+
+  it("ignored_type for an event Coverline does not handle", async () => {
+    expect(await handleStripeEvent(stripeEvent("evt_1", "customer.created", "cus_1"), { stripe: fakeStripe() })).toEqual({ status: 200, outcome: "ignored_type" });
+    expect(await inbound()).toEqual([["evt_1", "ignored_type", 1]]);
+  });
+
+  it("checkout.session.completed saves the PaymentIntent ID; the PaymentIntent's own event posts the line", async () => {
+    const { stripe, sessionId } = await checkout();
+    const intent = stripe.pay(sessionId);
+
+    expect(await handleStripeEvent(stripeEvent("evt_1", "checkout.session.completed", sessionId), { stripe })).toEqual({ status: 200, outcome: "processed" });
+    expect((await workspace()).payments[0]).toMatchObject({ status: "open", stripePaymentIntentId: intent.id });
+
+    await handleStripeEvent(stripeEvent("evt_2", "payment_intent.succeeded", intent.id), { stripe });
+    expect((await workspace()).balanceCents).toBe(0);
+  });
+
+  it("checkout.session.expired cancels the open payment", async () => {
+    const { stripe, sessionId } = await checkout();
+    stripe.sessions.set(sessionId, { ...stripe.sessions.get(sessionId)!, status: "expired" });
+
+    expect(await handleStripeEvent(stripeEvent("evt_1", "checkout.session.expired", sessionId), { stripe })).toEqual({ status: 200, outcome: "processed" });
+    expect((await workspace()).payments[0].status).toBe("canceled");
+  });
+
+  it("payment_failed records Stripe's reason; a later success on the same PaymentIntent wins", async () => {
+    const { stripe, sessionId } = await checkout();
+    const declined = { code: "card_declined", message: "Your card has insufficient funds." } as StripePaymentIntent["last_payment_error"];
+    const intent = stripe.pay(sessionId, "requires_payment_method", { last_payment_error: declined });
+
+    await handleStripeEvent(stripeEvent("evt_1", "payment_intent.payment_failed", intent.id), { stripe });
+    expect((await workspace()).payments[0]).toMatchObject({ status: "failed", failureCode: "card_declined", failureMessage: "Your card has insufficient funds." });
+    expect((await workspace()).balanceCents).toBe(365000);
+
+    stripe.intents.set(intent.id, { ...intent, status: "succeeded", amount_received: 365000, last_payment_error: null });
+    expect(await handleStripeEvent(stripeEvent("evt_2", "payment_intent.succeeded", intent.id), { stripe })).toEqual({ status: 200, outcome: "processed" });
+    expect((await workspace()).payments[0].status).toBe("succeeded");
+    expect((await workspace()).balanceCents).toBe(0);
+  });
+
+  it("processing makes the payment pending: nothing payable now, so another card payment is refused", async () => {
+    const { stripe, sessionId } = await checkout();
+    const intent = stripe.pay(sessionId, "processing");
+
+    await handleStripeEvent(stripeEvent("evt_1", "payment_intent.processing", intent.id), { stripe });
+    const ws = await workspace();
+    expect(ws.payments[0].status).toBe("pending");
+    expect([ws.balanceCents, ws.payableNowCents]).toEqual([365000, 0]);
+    await expect(checkout(stripe)).rejects.toThrow(NothingToPayError);
+  });
+
+  it("payment_intent.canceled cancels a pending payment", async () => {
+    const { stripe, sessionId } = await checkout();
+    const intent = stripe.pay(sessionId, "processing");
+    await handleStripeEvent(stripeEvent("evt_1", "payment_intent.processing", intent.id), { stripe });
+    stripe.intents.set(intent.id, { ...intent, status: "canceled" });
+
+    expect(await handleStripeEvent(stripeEvent("evt_2", "payment_intent.canceled", intent.id), { stripe })).toEqual({ status: 200, outcome: "processed" });
+    expect((await workspace()).payments[0].status).toBe("canceled");
+  });
+});

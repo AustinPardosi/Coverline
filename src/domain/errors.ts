@@ -30,3 +30,23 @@ export class EmailTakenError extends DomainError {
     super("That email already has a login; use another email");
   }
 }
+export class NotFoundError extends DomainError {
+  name = "NotFoundError";
+  constructor(what = "Policy") {
+    super(`${what} not found.`);
+  }
+}
+/** Amount due minus pending payments is 0 or less. */
+export class NothingToPayError extends DomainError {
+  name = "NothingToPayError";
+  constructor() {
+    super("There is nothing to pay right now.");
+  }
+}
+/** Stripe did not answer; nothing was charged. */
+export class StripeUnavailableError extends DomainError {
+  name = "StripeUnavailableError";
+  constructor() {
+    super("Stripe did not answer, so nothing was charged. Try again.");
+  }
+}

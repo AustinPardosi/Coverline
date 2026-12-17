@@ -9,21 +9,7 @@ import { truncateAll } from "@/server/db/truncate";
 import { listIntegrationEvents } from "@/server/services/eventService";
 import { getPolicyWorkspace, issuePolicy } from "@/server/services/policyService";
 import { authenticate } from "@/server/services/userService";
-
-/** Stripe's customers.create, recorded. Fails every call when `down`. */
-function fakeStripe({ down = false } = {}) {
-  const calls: { params: unknown; options: unknown }[] = [];
-  return {
-    calls,
-    customers: {
-      async create(params: unknown, options: unknown) {
-        calls.push({ params, options });
-        if (down) throw new Error("Stripe is unreachable");
-        return { id: `cus_test_${calls.length}` };
-      },
-    },
-  };
-}
+import { fakeStripe } from "@/server/test/fakeStripe";
 
 const newco = (overrides: { email?: string; includeCyber?: boolean; termStartDate?: string; expectedNetCents?: number } = {}) => ({
   customer: { legalName: "Newco Robotics Inc.", email: overrides.email ?? "founder@newco.test", city: "Oakland", state: "CA" },
@@ -102,6 +88,7 @@ describe("issuePolicy (T1)", () => {
 
     expect(stripe.calls).toEqual([
       {
+        method: "customers.create",
         params: { name: "Newco Robotics Inc.", email: "founder@newco.test", metadata: { customer_id: "CUS-000001" } },
         options: { idempotencyKey: `CUS-000001:create:${ws.customer.id}` },
       },

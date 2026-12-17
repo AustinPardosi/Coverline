@@ -22,6 +22,9 @@ export default defineConfig({
                 globalSetup: ["src/server/test/globalSetup.ts"],
                 setupFiles: ["src/server/test/setup.ts"],
                 fileParallelism: false, // one database, truncated between tests
+                // Each test and its beforeEach make dozens of round trips to Neon (slow from far away).
+                testTimeout: 30_000,
+                hookTimeout: 30_000,
               },
             },
           ]
