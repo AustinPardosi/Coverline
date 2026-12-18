@@ -118,9 +118,9 @@ export default async function Page({ searchParams }: PageProps<"/broker/journal"
                     <TableHead>Line</TableHead>
                     <TableHead>Effective</TableHead>
                     <TableHead>Description</TableHead>
-                    <TableHead>Account</TableHead>
-                    <TableHead className="text-right">Debit</TableHead>
-                    <TableHead className="text-right">Credit</TableHead>
+                    <TableHead>Debit</TableHead>
+                    <TableHead>Credit</TableHead>
+                    <TableHead className="text-right">Amount</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -130,16 +130,11 @@ export default async function Page({ searchParams }: PageProps<"/broker/journal"
                       <TableCell className="font-mono text-[13px] whitespace-nowrap text-ink-muted">{e.lineDisplayId ?? "Earning"}</TableCell>
                       <TableCell className="whitespace-nowrap">{formatDate(e.effectiveDate)}</TableCell>
                       <TableCell className="min-w-56 text-sm whitespace-normal">{e.description}</TableCell>
-                      {/* Classic journal form: the debit on top, the credit indented under it. */}
-                      <TableCell className="text-sm whitespace-nowrap">
-                        <span className="block">{ACCOUNTS[e.debit].name}</span>
-                        <span className="block pl-6 text-ink-muted">{ACCOUNTS[e.credit].name}</span>
-                      </TableCell>
-                      <TableCell className="text-right align-top">
+                      {/* One debit and one credit of the same amount per entry, so one line holds it. */}
+                      <TableCell className="text-sm whitespace-nowrap">{ACCOUNTS[e.debit].name}</TableCell>
+                      <TableCell className="text-sm whitespace-nowrap">{ACCOUNTS[e.credit].name}</TableCell>
+                      <TableCell className="text-right">
                         <Money cents={e.amountCents} />
-                      </TableCell>
-                      <TableCell className="text-right align-bottom">
-                        <Money cents={e.amountCents} className="text-ink-muted" />
                       </TableCell>
                     </TableRow>
                   ))}
