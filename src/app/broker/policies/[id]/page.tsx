@@ -20,7 +20,7 @@ import { StatusBadge } from "@/components/StatusBadge";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { GL_LIMITS, RATING_V1 } from "@/domain/rating";
+import { GL_LIMITS, RATING_V1, SHORT_RATE } from "@/domain/rating";
 import { DEMO_PASSWORD } from "@/lib/demo";
 import { DOCUMENT_KIND, formatDate, formatMoment, formatMoney, stripeDashboardUrl, TRANSACTION_LABEL } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -58,6 +58,9 @@ function FromAi({ suggestion }: { suggestion: Suggestion }) {
 }
 
 /** A dialog field: label, control, optional hint. */
+const radioCard =
+  "flex cursor-pointer items-start gap-3 rounded-md border border-line-strong/50 p-3 text-sm transition-colors hover:border-brand has-checked:border-brand/40 has-checked:bg-brand-tint/60";
+
 function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
     <label className="block space-y-1.5">
@@ -380,9 +383,29 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
                 >
                   {cancel && <FromAi suggestion={cancel} />}
                   <p className="text-sm">
-                    Pro-rata, no penalty: each coverage returns its unused days. The policy is cancelled as soon as you confirm, and any credit left is
-                    refunded through Stripe.
+                    Each coverage returns its unused days. The policy is cancelled as soon as you confirm, and any credit left is refunded through Stripe.
                   </p>
+                  <fieldset className="space-y-1.5">
+                    <legend className="text-label text-ink-muted">Who asked to cancel?</legend>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <label className={radioCard}>
+                        <input type="radio" name="basis" value="pro_rata" defaultChecked className="mt-0.5 size-4" />
+                        <span>
+                          <span className="block font-medium">The insurer or broker</span>
+                          <span className="block text-ink-muted">Pro-rata: every unused day comes back.</span>
+                        </span>
+                      </label>
+                      <label className={radioCard}>
+                        <input type="radio" name="basis" value="short_rate" className="mt-0.5 size-4" />
+                        <span>
+                          <span className="block font-medium">The insured</span>
+                          <span className="block text-ink-muted">
+                            Short-rate: {SHORT_RATE.returnPercent}% of that comes back, and at least {SHORT_RATE.minimumEarnedPercent}% of each charge is kept.
+                          </span>
+                        </span>
+                      </label>
+                    </div>
+                  </fieldset>
                   <Field label="Cancel date" hint={`Inside the term. ${formatDate(policy.termStart)} returns everything.`}>
                     <Input type="date" name="cancelDate" min={policy.termStart} max={lastDay} defaultValue={cancel?.effectiveDate} required />
                   </Field>

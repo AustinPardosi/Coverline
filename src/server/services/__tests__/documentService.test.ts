@@ -232,6 +232,20 @@ describe("endorsements and the cancellation notice (T2 to T4)", () => {
     expect(text).toContain("-$1,840.00");
     expect(text).toContain("-$920.00");
     expect(text).toContain("Refund of $2,760.00 to payment PAY-000001");
+    expect(text).toContain("pro-rata with no penalty");
+  });
+
+  it("a short-rate cancellation notice says the insured asked and shows the 90% returns", async () => {
+    const mailer = fakeMailer();
+    const { policyId, stripe } = await glThenCyber(mailer);
+    await cancelPolicy(policyId, { cancelDate: "2027-07-01", basis: "short_rate", reason: "Insured sold the business", expectedNetCents: -248400, expectedRefundCents: 0 }, brokerId, { stripe, mailer });
+    const text = await textOf((await getPolicyWorkspace(policyId))!.documents[2].id);
+
+    expect(text).toContain("short-rate rule applies");
+    expect(text).toContain("(184 unused days), short-rate 90%");
+    expect(text).toContain("-$1,656.00");
+    expect(text).toContain("-$828.00");
+    expect(text).not.toContain("pro-rata with no penalty");
   });
 
   it("with email off (the seed and the scenario policy) the document is stored and nothing is queued or sent", async () => {

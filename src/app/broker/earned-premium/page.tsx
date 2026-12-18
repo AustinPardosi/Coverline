@@ -174,7 +174,8 @@ export default async function Page({ searchParams }: PageProps<"/broker/earned-p
                     <TableCell className="space-y-1 font-mono text-xs text-ink-muted">
                       {p.lines.map((l) => (
                         <span key={l.coverageId} className="block">
-                          <span className="font-sans text-ink">{RATING_V1[l.code].name}</span> {formatFormula(l.calc)} = {formatMoney(l.earnedCents)}
+                          <span className="font-sans text-ink">{RATING_V1[l.code].name}</span> {formatFormula(l.calc)}
+                          {l.penaltyCents > 0 && ` + ${formatMoney(l.penaltyCents)} kept by short-rate`} = {formatMoney(l.earnedCents)}
                         </span>
                       ))}
                     </TableCell>

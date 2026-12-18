@@ -1,11 +1,13 @@
 import { Text } from "@react-pdf/renderer";
-import type { Cents, IsoDate } from "@/domain/types";
+import { SHORT_RATE } from "@/domain/rating";
+import type { CancellationBasis, Cents, IsoDate } from "@/domain/types";
 import { formatDate } from "@/lib/format";
 import { Frame, Lines, money, render, s, Section, type Head, type Line } from "./parts";
 
 export type CancellationNoticeProps = {
   head: Head;
   cancelDate: IsoDate;
+  basis?: CancellationBasis; // pro-rata unless the insured asked (short-rate)
   reason: string;
   lines: Line[]; // one return premium per coverage with something to return
   netCents: Cents;
@@ -19,7 +21,11 @@ export function CancellationNotice(p: CancellationNoticeProps) {
     <Frame title="Cancellation notice" head={p.head}>
       <Section label="Cancellation">
         <Text>{`Your policy is cancelled, effective ${formatDate(p.cancelDate)}.`}</Text>
-        <Text>Cancellation is pro-rata with no penalty: you pay only for the days you were covered.</Text>
+        <Text>
+          {p.basis === "short_rate"
+            ? `You asked to cancel, so the short-rate rule applies: ${SHORT_RATE.returnPercent}% of the premium for the unused days comes back, and at least ${SHORT_RATE.minimumEarnedPercent}% of each coverage's premium is kept.`
+            : "Cancellation is pro-rata with no penalty: you pay only for the days you were covered."}
+        </Text>
         <Text style={s.muted}>{`Reason: ${p.reason}`}</Text>
       </Section>
       <Section label="Premium returned">

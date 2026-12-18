@@ -236,7 +236,7 @@ export async function reinstatePolicy(policyId: string, formData: FormData): Pro
   }
 }
 
-const CancellationInput = z.object({ cancelDate: day("Pick the cancel date.") });
+const CancellationInput = z.object({ cancelDate: day("Pick the cancel date."), basis: z.enum(["pro_rata", "short_rate"]).default("pro_rata") });
 const ExpectedRefund = z.object({ expectedRefundCents: z.coerce.number().int().min(0) });
 
 /** Preview T4: the return premiums and the refund they leave, nothing written. */

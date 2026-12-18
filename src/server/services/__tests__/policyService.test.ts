@@ -629,6 +629,23 @@ describe("cancel the policy (T4): the debrief scenario, fully paid", () => {
     await expect(cancelPolicy(policyId, cancel, brokerId, { stripe })).rejects.toThrow(PolicyNotActiveError);
   });
 
+  it("the insured asked (short-rate) on Jul 1: GL -$1,656.00, Cyber -$828.00, one refund of $2,484.00; a pro-rata preview's net is refused", async () => {
+    const cancel = { cancelDate: "2027-07-01", basis: "short_rate" as const, reason: "Insured sold the business", expectedNetCents: -276000, expectedRefundCents: 276000 };
+    await expect(cancelPolicy(policyId, cancel, brokerId, { stripe, email: false })).rejects.toThrow(PolicyChangedError);
+
+    expect(await previewCancellation(policyId, { cancelDate: "2027-07-01", basis: "short_rate" })).toMatchObject({ netCents: -248400, refundCents: 248400 });
+    await cancelPolicy(policyId, { ...cancel, expectedNetCents: -248400, expectedRefundCents: 248400 }, brokerId, { stripe, email: false });
+
+    const ws = await workspace();
+    expect(ws.statement.slice(-3).map((l) => [l.type, l.amountCents, l.calc?.rule ?? null])).toEqual([
+      ["return_premium", -165600, "short_rate"],
+      ["return_premium", -82800, "short_rate"],
+      ["refund", 248400, null],
+    ]);
+    expect(stripe.calls.filter((c) => c.method === "refunds.create").map((c) => c.params)).toMatchObject([{ amount: 248400 }]);
+    expect(ws).toMatchObject({ balanceCents: 0, premiumCents: 269600 }); // earned: pro-rata 242000 + 27600 kept
+  });
+
   it("an error after commit (Stripe's refund answer does not match) keeps the cancellation: the refund waits for Retry refund, the notice still goes out", async () => {
     const mismatched = {
       ...stripe,

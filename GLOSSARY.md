@@ -77,6 +77,13 @@ _Avoid_: termination, void
 **Flat cancellation**:
 A cancellation effective on the term start: the whole premium is returned.
 
+**Short-rate cancellation**:
+A cancellation the insured asked for: each coverage already in force returns 90% of its pro-rata return premium, so the insurer keeps 10% of the unused premium. A cancellation by the insurer or broker is pro-rata.
+_Avoid_: penalty cancellation
+
+**Minimum earned premium**:
+The share of a coverage's charge that stays earned once it has started, whatever the cancel date: 25%. It applies only to short-rate cancellations.
+
 **Reinstatement**:
 Undoes a cancellation, effective on its cancel date, as if it never happened: each coverage it ended has its return premium and charge reversed and comes back for its original dates with the same charge. The policy is active again and what was refunded is due again.
 _Avoid_: reactivation, un-cancel

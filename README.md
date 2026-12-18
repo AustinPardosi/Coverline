@@ -142,7 +142,7 @@ Rule of thumb: every day earlier adds $5.00, and every day later takes $5.00 off
 - **Remove Cyber** mid-term: its charge is reversed and re-billed for the days it was in force; the credit waits for Refund credit
 - **Change General Liability's limits** mid-term, $1M/$2M or $2M/$4M: the stretch's charge is reversed and re-billed at the old limits up to the date and the new ones from it
 - **Renew** into the next term: a new linked policy with the coverages and limits in force on the last day, re-rated for its own 365 or 366 days, with its own balance and declarations
-- **Cancel** pro-rata. The return premium and the refund are computed and sent
+- **Cancel** pro-rata, or short-rate when the insured asked: 90% of the unused premium comes back and at least 25% of each charge stays earned. The return premium and the refund are computed and sent
 - **Reinstate** a cancelled policy: the cancellation is undone line by line, the coverages come back for their original dates, and what was refunded is due again
 - **Payments and refunds** with their Stripe IDs, each linked to the Stripe test dashboard
 - **Refund credit**, **Retry refund**, and **Cancel pending payment** for a stuck bank debit
@@ -417,7 +417,7 @@ erDiagram
 | **One sign convention** | Positive means the customer owes more (charge, refund). Negative means they owe less (reversal, return premium, payment, refund reversal). The balance is the sum of all lines |
 | **Corrections reverse and re-charge** | The old charge is reversed in full and a new coverage row is charged. A second correction reverses the first correction's charge |
 | **Only succeeded money counts** | A payment posts only when the PaymentIntent, fetched fresh from Stripe, is `succeeded`. Pending and failed payments never touch the ledger |
-| **Pro-rata cancellation** | Per coverage: `earned = proRata(annual, usedDays, termDays)` and `return = −(charged − earned)`. Cancelling is refused while a payment is pending |
+| **Cancellation: pro-rata or short-rate** | Per coverage: `earned = proRata(annual, usedDays, termDays)` and `return = −(charged − earned)`. When the insured asked, short-rate returns 90% of that, never leaving less than 25% of the charge earned. Cancelling is refused while a payment is pending |
 | **Refunds send real credit only** | Refundable credit = credit − refunds still pending. The money comes from the succeeded payment with the most left unrefunded, and never from a pending or failed one |
 | **Preview, then confirm** | The confirm step re-plans under a lock and refuses if the result differs from what the broker saw |
 | **AI never touches money** | It fills a form. The engine computes and the broker confirms |
@@ -479,9 +479,9 @@ Rules that matter are enforced as low in the stack as possible, so a bug in one 
 ## Testing
 
 ```text
-src/domain/__tests__       106 tests   engine + money + earned premium + commission: every golden number, exact to the cent
-src/lib/__tests__           16 tests   formatting (cents, signs, UTC dates, Stripe dashboard links)
-src/server/**/__tests__    178 tests   services on a real Postgres 18 (Docker); Stripe, Mailtrap and OpenRouter faked at the boundary
+src/domain/__tests__       114 tests   engine + money + earned premium + commission: every golden number, exact to the cent
+src/lib/__tests__           17 tests   formatting (cents, signs, UTC dates, Stripe dashboard links)
+src/server/**/__tests__    181 tests   services on a real Postgres 18 (Docker); Stripe, Mailtrap and OpenRouter faked at the boundary
 ```
 
 CI (GitHub Actions, `.github/workflows/ci.yml`) runs typecheck, lint and every test, services included on a Postgres 18 container, on each push to `main` and each pull request.
@@ -543,7 +543,7 @@ npm run dev                  # http://localhost:3000
 
 ```bash
 npm run test:db              # Postgres 18 in Docker on 127.0.0.1:54329, used only by the service tests
-npm test                     # 300 tests
+npm test                     # 312 tests
 npm run typecheck && npm run lint
 ```
 
@@ -562,7 +562,7 @@ npm run typecheck && npm run lint
 
 | Simplified | Why | Next step |
 | --- | --- | --- |
-| Pro-rata cancellation, no short-rate or minimum earned premium | The simplest fair rule, and it keeps the math traceable | A per-product rule: earned = max(minimum earned, short-rate × premium). Only `planCancellation` changes |
+| Short-rate is one flat rule (90% back, 25% minimum earned), not a state's short-rate table | It is the common approximation and stays explainable line by line | The table by days in force, per state and product. Only `shortRateReturn` in the engine changes |
 | One payment for the full amount, no installments | Keeps "amount due" unambiguous | A billing schedule, where each installment is a receivable and payments apply oldest first |
 | No taxes or fees | State premium taxes vary by state and line | New ledger line types (`tax`, `fee`), so premium math stays untouched |
 | One product, rated by a fixed table | Rating isn't the point of Track 1 | Versioned rating tables per state and class; each coverage row already stores the rating version it was priced with |

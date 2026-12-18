@@ -2,6 +2,14 @@
 
 Newest at the top. Times are local (WIB, UTC+7). Entries marked "planning" were made on 2026-12-17 while writing the spec, before the 48-hour trial window started; their exact times were not recorded.
 
+## 2026-12-18 14:15 · Short-rate cancellation when the insured asks
+Cancellation was pro-rata only. The user chose the rule: 90% of the pro-rata return comes back, with a 25% minimum earned premium. The rest is ours:
+- **Who asked decides the basis.** The broker picks it in the cancel dialog: the insurer or broker = pro-rata (the default, so every golden number and the reviewer path are unchanged), the insured = short-rate. It travels in the transaction's input and in each return premium's `calc.rule`, so the trace, the notice PDF and the reports explain the line from the line itself.
+- **Per coverage, on its own charge.** The minimum earned premium is 25% of each coverage row's charge, not of the annual premium or of the whole policy: a row added mid-term was only charged for its days, and a policy-level minimum would need a rule to split it across lines.
+- **Nothing used, nothing kept.** A coverage with no used days (flat, or not started by the cancel date) returns everything under either basis.
+- **Earned on the cancel date.** The earned premium report earns pro-rata up to the cancel date, then also what short-rate kept, so earned equals the policy premium after it. Reinstatement reverses the return premium as posted, so it gives the kept amount back; the commission chargeback is 15% of the smaller return.
+- **A flat rule, not a table.** A state's short-rate table by days in force would only change `shortRateReturn` in the engine.
+
 ## 2026-12-18 06:46 · Earned premium report opens inside the book
 The report opened on today. Every demo term starts on Jan 1, 2027 or later, so today (December 2026) showed $0.00 earned on every policy, which reads as broken. Now it opens on today only while today is inside the book (first term start to last term end). Before every term it opens half-way through the first one (the first quarter start 6 months in: Jul 1, 2027 for the demo, the golden cancel date), and after every term on the last term's end, when everything is earned. A line says why it did not open on today, the start of each quarter is one click away, and "Today" still shows today. The engine still gets the date as an argument; only the page picks it.
 

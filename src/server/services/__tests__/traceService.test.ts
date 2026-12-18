@@ -148,6 +148,30 @@ describe("traceStatement for the broker", () => {
       balanceAfterCents: -276000,
     });
   });
+
+  it("explains a short-rate cancellation (the insured asked): 90% of the pro-rata return on Jul 1, the 25% minimum on Feb 1", async () => {
+    const insuredAsked = { basis: "short_rate" as const, reason: "Insured sold the business" };
+    await cancelPolicy(policyId, { cancelDate: "2027-07-01", ...insuredAsked, expectedNetCents: -248400, expectedRefundCents: 248400 }, brokerId, { stripe, email: false });
+    expect(byLine(await traces("broker"), "L-000005")).toMatchObject({
+      sentence:
+        "General Liability was in force from Jan 1, 2027 to Jul 1, 2027, 181 days of a 365-day term, which earns $1,810.00 pro-rata. " +
+        "The insured asked to cancel, so short-rate applies: 90% of the unused $1,840.00 comes back.",
+      formula: "−90% × ($3,650.00 − $3,650.00 × 181 ÷ 365) = −$1,656.00",
+    });
+    const theirs = (await traces("policyholder")).find((t) => t.title === "General Liability, unused days returned")!;
+    expect(theirs.sentence).toContain("You asked to cancel, so short-rate applies");
+
+    await truncateAll(db);
+    ({ brokerId } = await seedDemoPeople());
+    ({ policyId } = await createScenarioPolicy(brokerId, { stripe: (stripe = fakeStripe()) }));
+    await cancelPolicy(policyId, { cancelDate: "2027-02-01", ...insuredAsked, expectedNetCents: -426750, expectedRefundCents: 426750 }, brokerId, { stripe, email: false });
+    expect(byLine(await traces("broker"), "L-000005")).toMatchObject({
+      sentence:
+        "General Liability was in force from Jan 1, 2027 to Feb 1, 2027, 31 days of a 365-day term. " +
+        "The insured asked to cancel, so the minimum earned premium applies: 25% of the $3,650.00 charged is kept, and the other $2,737.50 comes back.",
+      formula: "−($3,650.00 − 25% × $3,650.00) = −$2,737.50",
+    });
+  });
 });
 
 describe("traceStatement for the policyholder (Why this amount?)", () => {

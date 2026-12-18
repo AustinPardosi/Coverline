@@ -18,7 +18,7 @@ We build **Coverline**, a policy administration platform for Corgi’s Track 1. 
 
 **In scope:** one product (Startup Liability) with a General Liability base and a Cyber add-on; issue, pay, add coverage, correct an effective date, cancel, refund; broker and policyholder roles; two AI helpers that fill forms and explain bills but never do money math.
 
-**Out of scope, documented as next steps:** claims, broker commission payouts (the commission report is read-only, at a flat 15%), taxes and fees, installment plans, short-rate cancellation penalties, one combined balance across several policies (each policy keeps its own balance), ACH returns and disputes after a payment succeeded.
+**Out of scope, documented as next steps:** claims, broker commission payouts (the commission report is read-only, at a flat 15%), taxes and fees, installment plans, a state's short-rate table (short-rate here is a flat 90% with a 25% minimum earned premium), one combined balance across several policies (each policy keeps its own balance), ACH returns and disputes after a payment succeeded.
 
 ## Naming
 
@@ -129,7 +129,9 @@ The annual premium is copied onto each coverage row when it is created, so a lat
 - Allowed only on active policies. Corrections after cancellation are out of scope.
 - A credit created by a correction stays on the account. The broker can refund it with one click.
 
-**Cancellation (pro-rata, no penalty)**
+**Cancellation (pro-rata; short-rate when the insured asks)**
+
+- The broker picks who asked. The insurer or broker: pro-rata, no penalty. The insured: short-rate. Each coverage already in force returns 90% of its pro-rata return, but never so much that less than 25% of its charge stays earned (the minimum earned premium). A coverage with no used days returns everything either way, so a flat cancellation is the same under both. Short-rate on Jul 1: GL −$1,656.00, Cyber −$828.00, refund $2,484.00; on Feb 1: GL −$2,737.50 (the minimum), Cyber −$1,530.00.
 
 - The policy is cancelled as soon as the cancellation is recorded, even when the cancel date is later (“Cancelled · effective Jul 1, 2027”), and the refund goes out at once. There is no scheduled state.
 - Each coverage returns its unused days. A coverage that starts after the cancel date returns its full charge.
@@ -1078,7 +1080,7 @@ Rule of thumb: every day earlier adds $5.00, every day later removes $5.00.
 
 | Left out | Why | How I would add it |
 |---|---|---|
-| Short-rate cancellation and minimum earned premium | Pro-rata is the simplest fair rule and keeps the scenario math clear | A per-product rule: earned = max(minimum earned, short-rate table × premium); only `planCancellation` changes |
+| Exposure-based rating and the premium audit | A flat annual rate keeps the scenario math explainable in one sentence | Rate GL on revenue ÷ $1,000 × rate × limit factor with a minimum premium, then true it up at year end against audited revenue with an `audit` transaction (reverse and re-bill, like every change) |
 | Installment billing | One full payment keeps “amount due” simple | A billing schedule table; each installment becomes a receivable; payments apply oldest first |
 | Taxes and fees | State premium taxes vary by state and line | Separate ledger line types (`tax`, `fee`) so premium math stays untouched |
 

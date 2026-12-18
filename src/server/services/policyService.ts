@@ -3,7 +3,7 @@ import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { buildStatement, payableNowCents, planAddCoverage, planCancellation, planCorrection, planIssue, planLimitChange, planRefundAllocation, planReinstatement, planRemoveCoverage, planRenewal, refundableCreditCents } from "@/domain/engine";
 import { AlreadyRenewedError, EmailTakenError, NotFoundError, PolicyChangedError } from "@/domain/errors";
 import { GL_LIMITS, type GlLimit, RATING_V1 } from "@/domain/rating";
-import type { Calc, Cents, CoverageCode, IsoDate, LedgerType, Plan, PolicyState } from "@/domain/types";
+import type { Calc, CancellationBasis, Cents, CoverageCode, IsoDate, LedgerType, Plan, PolicyState } from "@/domain/types";
 import { DEMO_PASSWORD } from "@/lib/demo";
 import { formatDate } from "@/lib/format";
 import { db } from "@/server/db/client";
@@ -459,7 +459,7 @@ const COVERAGE_ORDER = { GL: 0, CYBER: 1 } as const;
 export const PREMIUM_TYPES = new Set<LedgerType>(["premium_charge", "premium_reversal", "return_premium"]);
 
 /** Everything the broker's policy workspace shows, or null when there is no such policy. */
-export type CancellationInput = { cancelDate: IsoDate };
+export type CancellationInput = { cancelDate: IsoDate; basis?: CancellationBasis }; // basis: who asked, pro-rata by default
 
 /** Preview T4: the return premiums, and the refund of the credit they leave, nothing written. */
 export async function previewCancellation(policyId: string, input: CancellationInput): Promise<MoneyPreview> {
@@ -503,6 +503,7 @@ export async function cancelPolicy(
     const pdf = await renderCancellationNotice({
       head: head(state, t),
       cancelDate: input.cancelDate,
+      basis: input.basis,
       reason: input.reason,
       lines: plan.entries,
       netCents: plan.netCents,

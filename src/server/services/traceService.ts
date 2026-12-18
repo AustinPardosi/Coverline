@@ -1,5 +1,7 @@
 // The trace drawer and "Why this amount?": every statement line explained from its calc, its description and the records behind it.
 // The broker gets IDs, Stripe and Mailtrap references; the policyholder gets the same numbers in plain words.
+import { proRata } from "@/domain/money";
+import { SHORT_RATE } from "@/domain/rating";
 import { formatDate, formatFormula, formatMoment, formatMoney, shortLimit, TRANSACTION_LABEL, WHAT_HAPPENED } from "@/lib/format";
 import type { PolicyWorkspace } from "./policyService";
 
@@ -70,11 +72,19 @@ export function traceStatement(ws: PolicyWorkspace, audience: Audience): Trace[]
         if (!c || c.chargedCents === undefined) break;
         const charged = formatMoney(c.chargedCents);
         title = broker ? `${name} return premium` : `${name}, unused days returned`;
+        const inForce = `${name} was in force from ${formatDate(c.from)} to ${formatDate(c.to)}, ${c.coveredDays} days of a ${c.termDays}-day term`;
+        const asked = broker ? "The insured asked to cancel" : "You asked to cancel";
+        const proRataEarned = proRata(c.annualPremiumCents, c.coveredDays, c.termDays);
         sentence =
           c.coveredDays === 0
             ? `${name} was cancelled before it started, so all ${charged} charged comes back.`
-            : `${name} was in force from ${formatDate(c.from)} to ${formatDate(c.to)}, ${c.coveredDays} days of a ${c.termDays}-day term. ` +
-              `That earns ${formatMoney(c.chargedCents + amount)} of the ${charged} charged; the other ${money} comes back.`;
+            : c.rule === "short_rate"
+              ? `${inForce}, which earns ${formatMoney(proRataEarned)} pro-rata. ` +
+                `${asked}, so short-rate applies: ${SHORT_RATE.returnPercent}% of the unused ${formatMoney(c.chargedCents - proRataEarned)} comes back.`
+              : c.rule === "minimum_earned"
+                ? `${inForce}. ${asked}, so the minimum earned premium applies: ` +
+                  `${SHORT_RATE.minimumEarnedPercent}% of the ${charged} charged is kept, and the other ${money} comes back.`
+                : `${inForce}. That earns ${formatMoney(c.chargedCents + amount)} of the ${charged} charged; the other ${money} comes back.`;
         formula = `${formatFormula(c)} = ${formatMoney(amount)}`;
         break;
       }
