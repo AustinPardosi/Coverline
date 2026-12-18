@@ -23,7 +23,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { GL_LIMITS, type GlLimit, rate, RATING, SHORT_RATE } from "@/domain/rating";
 import { DEMO_PASSWORD } from "@/lib/demo";
-import { DISPUTE_LABEL, DOCUMENT_KIND, formatDate, formatMoment, formatMoney, stripeDashboardUrl, TRANSACTION_LABEL } from "@/lib/format";
+import { DISPUTE_LABEL, DOCUMENT_KIND, formatDate, formatMoment, formatMoney, formatRevenue, stripeDashboardUrl, TRANSACTION_LABEL } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { checkEmails, resendEmail } from "@/server/actions/emailActions";
 import { addCoverage, cancelPolicy, changeLimit, correctEffectiveDate, previewAddCoverage, previewCancellation, previewCorrection, previewLimitChange, previewReinstatement, previewRemoveCoverage, previewRenewal, reinstatePolicy, removeCoverage, renewPolicy } from "@/server/actions/policyActions";
@@ -139,7 +139,7 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
               </p>
               <p className="flex items-center gap-2 text-sm text-ink-muted">
                 <CalendarDays className="size-4" strokeWidth={1.75} />
-                Term {formatDate(policy.termStart)} to {formatDate(policy.termEnd)} · {policy.termDays} days · revenue {formatMoney(policy.annualRevenueCents).replace(/\.00$/, "")}
+                Term {formatDate(policy.termStart)} to {formatDate(policy.termEnd)} · {policy.termDays} days · revenue {formatRevenue(policy.annualRevenueCents)}
                 {ws.policy.renewalOf && (
                   <>
                     {" · "}renewal of{" "}

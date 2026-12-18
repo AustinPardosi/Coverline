@@ -1,7 +1,8 @@
 import type { Role } from "@/server/auth/session";
 import { renderStatement } from "@/pdf/Statement";
 import { buildStatement } from "@/domain/engine";
-import { getPolicyWorkspace, PREMIUM_TYPES, type PolicyWorkspace } from "./policyService";
+import { PREMIUM_TYPES } from "@/domain/earned";
+import { getPolicyWorkspace, type PolicyWorkspace } from "./policyService";
 import { traceStatement } from "./traceService";
 
 /**

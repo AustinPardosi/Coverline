@@ -1,6 +1,6 @@
 import { StyleSheet, Text, View } from "@react-pdf/renderer";
 import type { Cents, IsoDate } from "@/domain/types";
-import { formatDate } from "@/lib/format";
+import { formatDate, formatRevenue } from "@/lib/format";
 import { Frame, money, render, s, Section, type Head } from "./parts";
 
 export type DeclarationsProps = {
@@ -53,7 +53,7 @@ export function Declarations(p: DeclarationsProps) {
       </Section>
 
       <Section label="How the annual premium is rated">
-        <Text>{`Rated on annual revenue of ${money(p.revenueCents).replace(/\.00$/, "")}, per $1,000 of revenue:`}</Text>
+        <Text>{`Rated on annual revenue of ${formatRevenue(p.revenueCents)}, per $1,000 of revenue:`}</Text>
         {p.coverages.map((c) => (
           <Text key={c.name}>{`${c.name}: ${c.rating}`}</Text>
         ))}

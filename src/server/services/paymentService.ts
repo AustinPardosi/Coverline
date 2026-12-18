@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type Stripe from "stripe";
 import { payableNowCents } from "@/domain/engine";
@@ -110,10 +111,13 @@ export async function startBankPayment(
  * server with Stripe's test card `pm_card_visa`. It succeeds at once, so the payment line posts here,
  * through the webhook's own function; the webhook that follows finds it `already_applied`.
  */
+/** Stripe's server-side test cards: `pm_card_createDispute` succeeds, then Stripe disputes it at once. */
+export type TestCard = "pm_card_visa" | "pm_card_createDispute";
+
 export async function payByTestCard(
   input: { policyId: string; customerId: string },
   deps: { stripe: StripeGateway },
-  paymentMethod: "pm_card_visa" | "pm_card_createDispute" = "pm_card_visa", // the second succeeds, then Stripe disputes it at once
+  paymentMethod: TestCard = "pm_card_visa",
 ) {
   const { stripeCustomerId, payment, amountCents } = await openPayment(input, "card", deps.stripe);
   const paid = await confirmOnServer(
@@ -198,22 +202,30 @@ export const AWAITING_RESPONSE = new Set(["needs_response", "warning_needs_respo
  * `losing_evidence` decides the outcome.
  */
 export async function submitDisputeEvidence(paymentId: string, input: { text: string }, deps: { stripe: StripeGateway }) {
-  return respondToDispute(paymentId, "dispute-evidence", deps, (id, key) =>
+  // The evidence is in the key: sending the same text again is a retry with the same key, edited text is a new attempt
+  // with a new one (Stripe refuses a key reused with other parameters).
+  const action = `dispute-evidence-${createHash("sha256").update(input.text).digest("hex").slice(0, 12)}`;
+  return respondToDispute(paymentId, action, "POST /v1/disputes/:id", deps, (id, key) =>
     deps.stripe.disputes.update(id, { evidence: { uncategorized_text: input.text }, submit: true }, { idempotencyKey: key }),
   );
 }
 
 /** Broker: accept a dispute. Stripe closes it as lost; the dispute line stays, so the amount stays due. */
 export async function acceptDispute(paymentId: string, deps: { stripe: StripeGateway }) {
-  return respondToDispute(paymentId, "dispute-close", deps, (id, key) => deps.stripe.disputes.close(id, undefined, { idempotencyKey: key }));
+  return respondToDispute(paymentId, "dispute-close", "POST /v1/disputes/:id/close", deps, (id, key) => deps.stripe.disputes.close(id, undefined, { idempotencyKey: key }));
 }
 
-async function respondToDispute(paymentId: string, action: string, deps: { stripe: StripeGateway }, call: (disputeId: string, key: string) => Promise<StripeDispute>) {
+async function respondToDispute(
+  paymentId: string,
+  action: string,
+  type: string, // the integration log's name for the call
+  deps: { stripe: StripeGateway },
+  call: (disputeId: string, key: string) => Promise<StripeDispute>,
+) {
   const [payment] = isUuid(paymentId) ? await db.select().from(payments).where(eq(payments.id, paymentId)) : [];
   if (!payment?.stripeDisputeId || !AWAITING_RESPONSE.has(payment.disputeStatus ?? "")) throw new NotFoundError("Dispute waiting for a response");
 
   const key = idempotencyKey(payment, action);
-  const type = action === "dispute-close" ? "POST /v1/disputes/:id/close" : "POST /v1/disputes/:id";
   let dispute: StripeDispute;
   try {
     dispute = await call(payment.stripeDisputeId, key);

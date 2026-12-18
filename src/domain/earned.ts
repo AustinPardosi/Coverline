@@ -1,8 +1,9 @@
 import { daysBetween } from "./dates";
 import { proRata } from "./money";
-import type { Calc, Cents, CoverageCode, IsoDate, PolicyState } from "./types";
+import type { Calc, Cents, CoverageCode, IsoDate, LedgerType, PolicyState } from "./types";
 
-const PREMIUM = new Set(["premium_charge", "premium_reversal", "return_premium"]);
+/** The lines that make up a policy's premium (the rest is money moving). */
+export const PREMIUM_TYPES = new Set<LedgerType>(["premium_charge", "premium_reversal", "return_premium"]);
 const sum = (lines: { amountCents: Cents }[]) => lines.reduce((total, l) => total + l.amountCents, 0);
 const clamp = (date: IsoDate, from: IsoDate, to: IsoDate) => (date < from ? from : date > to ? to : date);
 
@@ -10,8 +11,8 @@ export interface EarnedLine {
   coverageId: string;
   code: CoverageCode;
   premiumCents: Cents; // its charge, less any return premium
-  earnedCents: Cents; // proRata(annual, days used by asOf, termDays), as calc shows, plus penaltyCents
-  penaltyCents: Cents; // what a short-rate cancellation kept beyond pro-rata: earned on the cancel date
+  earnedCents: Cents; // proRata(annual, days used by asOf, termDays), as calc shows, plus shortRateKeptCents
+  shortRateKeptCents: Cents; // what a short-rate cancellation kept beyond pro-rata: earned on the cancel date
   calc: Calc;
 }
 
@@ -26,13 +27,13 @@ export function earnedPremium(s: Pick<PolicyState, "policy" | "coverages" | "ent
   daysBetween(asOf, asOf); // refuses a malformed date
   const { termDays } = s.policy;
   const lines: EarnedLine[] = s.coverages.map((coverage) => {
-    const own = s.entries.filter((e) => e.coverageId === coverage.id && PREMIUM.has(e.type));
+    const own = s.entries.filter((e) => e.coverageId === coverage.id && PREMIUM_TYPES.has(e.type));
     const returned = own.find((e) => e.type === "return_premium");
     const stops = returned?.calc?.to ?? coverage.endDate;
     const to = clamp(asOf, coverage.effectiveDate, stops);
     const coveredDays = daysBetween(coverage.effectiveDate, to);
     // Pro-rata returns leave nothing over: charged - returned is exactly the pro-rata earned amount.
-    const penaltyCents =
+    const shortRateKeptCents =
       returned?.calc?.chargedCents !== undefined && asOf >= returned.effectiveDate
         ? returned.calc.chargedCents + returned.amountCents - proRata(coverage.annualPremiumCents, returned.calc.coveredDays, termDays)
         : 0;
@@ -40,12 +41,12 @@ export function earnedPremium(s: Pick<PolicyState, "policy" | "coverages" | "ent
       coverageId: coverage.id,
       code: coverage.code,
       premiumCents: sum(own),
-      earnedCents: proRata(coverage.annualPremiumCents, coveredDays, termDays) + penaltyCents,
-      penaltyCents,
+      earnedCents: proRata(coverage.annualPremiumCents, coveredDays, termDays) + shortRateKeptCents,
+      shortRateKeptCents,
       calc: { annualPremiumCents: coverage.annualPremiumCents, coveredDays, termDays, from: coverage.effectiveDate, to },
     };
   });
-  const premiumCents = sum(s.entries.filter((e) => PREMIUM.has(e.type))); // a replaced coverage nets to 0
+  const premiumCents = sum(s.entries.filter((e) => PREMIUM_TYPES.has(e.type))); // a replaced coverage nets to 0
   const earnedCents = sum(lines.map((l) => ({ amountCents: l.earnedCents })));
   return { asOf, premiumCents, earnedCents, unearnedCents: premiumCents - earnedCents, lines };
 }

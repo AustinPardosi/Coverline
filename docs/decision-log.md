@@ -2,6 +2,12 @@
 
 Newest at the top. Times are local (WIB, UTC+7). Entries marked "planning" were made on 2026-12-17 while writing the spec, before the 48-hour trial window started; their exact times were not recorded.
 
+## 2026-12-18 15:20 · A demo book beside the scenario policy, added without a reset
+The policy list and the four reports looked empty with one customer, so the seed adds six more, each policy left in a different state: limits raised with an amount due, an unpaid minimum premium, paid in full, cancelled short-rate and refunded, a correction credit waiting for "Refund credit", and a disputed card payment waiting for an answer.
+- **Through the broker's own services**, each amount confirmed from its own preview, so every number comes from the engine; real Stripe test payments, no email (the Mailtrap free plan).
+- **The seed skips what is already there**: the demo users, Acme's scenario policy, and each book customer whose email is taken. The same command fills an empty dev database and tops up production, which keeps its history (and its integration log, the submission evidence); `db:reset` still never runs there. It does not resume a customer whose steps failed midway (Stripe calls cannot share one transaction): that customer stays as it stopped, and the broker finishes it by hand.
+- **Fictional names, `.test` emails.** Revenues from $300,000 (the minimum premium applies) to $10,000,000; terms start Jan 1 to Feb 1, 2027, bound ahead like the scenario policy.
+
 ## 2026-12-18 14:55 · Card disputes: a succeeded payment can still be taken back
 A succeeded card payment was treated as final; a chargeback is the one way it is not. So:
 - **Two new line types, named after Stripe's reporting categories.** `dispute` (+amount: the customer owes it again) when Stripe withdraws the funds; `dispute_reversal` (the mirror) when a won dispute's funds are reinstated. "Chargeback" already means commission returned on cancellation in the commission report, so the ledger avoids it.

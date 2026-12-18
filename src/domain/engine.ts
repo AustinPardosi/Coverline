@@ -193,7 +193,7 @@ export function planRenewal(s: PolicyState): Plan & { termStart: IsoDate; termEn
 }
 
 /**
- * Pro-rata cancellation, no penalty. Each live coverage returns charged - earned, where
+ * Cancellation: pro-rata by default, short-rate when the insured asks (`basis`). Each live coverage returns charged - earned, where
  * earned = proRata(annual, used days, term days), so charged - returned = earned to the cent.
  * The policy is cancelled once this posts, whatever the cancel date.
  */

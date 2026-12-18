@@ -6,6 +6,7 @@ import { requireRole } from "@/server/auth/guards";
 import * as aiService from "@/server/services/aiService";
 import { toFailure, type ActionResult } from "./result";
 
+const RequestId = z.union([z.literal(""), z.uuid()]).nullable(); // the change request the note came from, if any
 const Note = z.string().trim().min(1, "Paste the customer's note first.").max(4000, "Keep the note under 4,000 characters.");
 
 /** Email to action: a usable suggestion reopens the policy with its dialog pre-filled; otherwise say why, next to the note. */
@@ -13,10 +14,11 @@ export async function suggestFromNote(policyId: string, _prev: ActionResult<neve
   const session = await requireRole("broker");
   const note = Note.safeParse(formData.get("note"));
   if (!note.success) return { ok: false, error: { code: "invalid_input", message: note.error.issues[0].message } };
+  const requestId = RequestId.safeParse(formData.get("changeRequestId"));
+  if (!requestId.success) return { ok: false, error: { code: "invalid_input", message: "That change request is not on this policy." } };
   let suggestionId: string;
   try {
-    const requestId = formData.get("changeRequestId");
-    const result = await aiService.suggestFromNote(policyId, note.data, session.userId, {}, typeof requestId === "string" && requestId ? requestId : undefined);
+    const result = await aiService.suggestFromNote(policyId, note.data, session.userId, {}, requestId.data || undefined);
     if (result.status === "unclear") return { ok: false, error: { code: "unclear", message: result.message } };
     suggestionId = result.suggestion.id;
   } catch (error) {

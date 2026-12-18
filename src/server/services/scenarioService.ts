@@ -1,12 +1,26 @@
 import { eq } from "drizzle-orm";
+import { planIssue } from "@/domain/engine";
 import { DEMO_REVENUE_CENTS } from "@/domain/rating";
 import { NotFoundError } from "@/domain/errors";
+import type { IsoDate } from "@/domain/types";
 import { DEMO_POLICYHOLDER_EMAIL } from "@/lib/demo";
 import { db } from "@/server/db/client";
-import { customers } from "@/server/db/schema";
+import { customers, policies, users } from "@/server/db/schema";
 import type { StripeGateway } from "@/server/integrations/stripe";
-import { payByTestCard } from "./paymentService";
-import { addCoverage, cancelPolicy, changeLimit, correctEffectiveDate, getPolicyWorkspace, issuePolicyForCustomer } from "./policyService";
+import { payByTestCard, type TestCard } from "./paymentService";
+import {
+  addCoverage,
+  cancelPolicy,
+  changeLimit,
+  correctEffectiveDate,
+  getPolicyWorkspace,
+  issuePolicy,
+  issuePolicyForCustomer,
+  previewAddCoverage,
+  previewCancellation,
+  previewCorrection,
+  previewLimitChange,
+} from "./policyService";
 
 /**
  * Demo scenarios, one click each: a fresh policy for Acme Robotics in one of the SPEC's golden states. Each starts
@@ -27,13 +41,11 @@ export type Scenario = keyof typeof SCENARIOS;
 export async function createScenarioPolicy(actorUserId: string, deps: { stripe: StripeGateway }, scenario: Scenario = "paid") {
   const [acme] = await db.select({ id: customers.id }).from(customers).where(eq(customers.email, DEMO_POLICYHOLDER_EMAIL));
   if (!acme) throw new NotFoundError("Acme Robotics Inc.");
-  const pay = (paymentMethod?: "pm_card_createDispute") => payByTestCard({ policyId, customerId: acme.id }, deps, paymentMethod);
-  const quiet = { email: false as const };
 
   const { policyId } = await issuePolicyForCustomer(acme.id, { termStartDate: "2027-01-01", includeCyber: false, annualRevenueCents: DEMO_REVENUE_CENTS, expectedNetCents: 365000 }, actorUserId, { ...deps, ...quiet });
-  await pay();
+  await payByCard(policyId, deps);
   await addCoverage(policyId, { code: "CYBER", effectiveDate: "2027-03-01", reason: "Customer asked for Cyber", expectedNetCents: 153000 }, actorUserId, quiet);
-  await pay(scenario === "disputed" ? "pm_card_createDispute" : undefined);
+  await payByCard(policyId, deps, scenario === "disputed" ? "pm_card_createDispute" : "pm_card_visa");
 
   const correct = async (newEffectiveDate: string, expectedNetCents: number, reason: string) => {
     const cyber = (await getPolicyWorkspace(policyId))!.coverages.find((c) => c.code === "CYBER" && !c.supersededBy)!;
@@ -49,3 +61,103 @@ export async function createScenarioPolicy(actorUserId: string, deps: { stripe: 
   }
   return { policyId };
 }
+
+type Deps = { stripe: StripeGateway };
+type BookCustomer = {
+  customer: { legalName: string; email: string; addressLine1: string; city: string; state: string; postalCode: string; industry: string };
+  annualRevenueCents: number;
+  termStart: IsoDate;
+  includeCyber: boolean;
+  afterIssue: (policyId: string, actorUserId: string, deps: Deps) => Promise<unknown>; // through the broker's own services
+};
+
+const quiet = { email: false as const };
+const payByCard = async (policyId: string, deps: Deps, paymentMethod?: TestCard) => {
+  const [{ customerId }] = await db.select({ customerId: policies.customerId }).from(policies).where(eq(policies.id, policyId));
+  return payByTestCard({ policyId, customerId }, deps, paymentMethod);
+};
+
+/** Six customers beside Acme Robotics, each policy left in a different state for the policy list, the reports and the video. */
+export const DEMO_BOOK: BookCustomer[] = [
+  {
+    customer: { legalName: "Bluewater Freight LLC", email: "ops@bluewaterfreight.test", addressLine1: "2100 Embarcadero", city: "Oakland", state: "CA", postalCode: "94606", industry: "Logistics" },
+    annualRevenueCents: 10_000_000 * 100,
+    termStart: "2027-01-01",
+    includeCyber: true,
+    afterIssue: async (policyId, actor, deps) => {
+      await payByCard(policyId, deps);
+      const input = { limit: "2M/4M" as const, effectiveDate: "2027-04-01" };
+      const { netCents } = await previewLimitChange(policyId, input);
+      await changeLimit(policyId, { ...input, reason: "New shipping contract requires $2M per occurrence", expectedNetCents: netCents }, actor, quiet);
+    },
+  },
+  {
+    customer: { legalName: "Harbor & Pine Coffee Co.", email: "hello@harborandpine.test", addressLine1: "815 SE Hawthorne Blvd", city: "Portland", state: "OR", postalCode: "97214", industry: "Coffee shop" },
+    annualRevenueCents: 300_000 * 100,
+    termStart: "2027-02-01",
+    includeCyber: false,
+    afterIssue: async () => {}, // the minimum premium, not paid yet
+  },
+  {
+    customer: { legalName: "Kestrel Health Analytics Inc.", email: "finance@kestrelhealth.test", addressLine1: "40 Thomson Pl", city: "Boston", state: "MA", postalCode: "02210", industry: "Healthcare software" },
+    annualRevenueCents: 6_000_000 * 100,
+    termStart: "2027-01-01",
+    includeCyber: true,
+    afterIssue: (policyId, _actor, deps) => payByCard(policyId, deps),
+  },
+  {
+    customer: { legalName: "Quill & Ledger Accounting LLP", email: "office@quillandledger.test", addressLine1: "220 W Huron St", city: "Chicago", state: "IL", postalCode: "60654", industry: "Accounting" },
+    annualRevenueCents: 1_800_000 * 100,
+    termStart: "2027-01-15",
+    includeCyber: true,
+    afterIssue: async (policyId, actor, deps) => {
+      await payByCard(policyId, deps);
+      const input = { cancelDate: "2027-06-15", basis: "short_rate" as const };
+      const { netCents, refundCents } = await previewCancellation(policyId, input);
+      await cancelPolicy(policyId, { ...input, reason: "The partners are merging into a larger firm", expectedNetCents: netCents, expectedRefundCents: refundCents ?? 0 }, actor, { ...deps, ...quiet });
+    },
+  },
+  {
+    customer: { legalName: "Redwood Ridge Solar Inc.", email: "admin@redwoodridgesolar.test", addressLine1: "1501 K St", city: "Sacramento", state: "CA", postalCode: "95814", industry: "Solar installation" },
+    annualRevenueCents: 4_200_000 * 100,
+    termStart: "2027-01-01",
+    includeCyber: false,
+    afterIssue: async (policyId, actor, deps) => {
+      await payByCard(policyId, deps);
+      const add = { code: "CYBER" as const, effectiveDate: "2027-03-01" };
+      await addCoverage(policyId, { ...add, reason: "Customer started taking online payments", expectedNetCents: (await previewAddCoverage(policyId, add)).netCents }, actor, quiet);
+      await payByCard(policyId, deps);
+      const cyber = (await getPolicyWorkspace(policyId))!.coverages.find((c) => c.code === "CYBER" && !c.supersededBy)!;
+      const fix = { coverageId: cyber.id, newEffectiveDate: "2027-03-08" };
+      await correctEffectiveDate(policyId, { ...fix, reason: "Signed application says Cyber started Mar 8", expectedNetCents: (await previewCorrection(policyId, fix)).netCents }, actor, quiet);
+    },
+  },
+  {
+    customer: { legalName: "Kite Hill Drone Works Inc.", email: "accounts@kitehilldrones.test", addressLine1: "3005 S Lamar Blvd", city: "Austin", state: "TX", postalCode: "78704", industry: "Drone manufacturing" },
+    annualRevenueCents: 3_000_000 * 100,
+    termStart: "2027-02-01",
+    includeCyber: true,
+    afterIssue: (policyId, _actor, deps) => payByCard(policyId, deps, "pm_card_createDispute"), // Stripe disputes it at once
+  },
+];
+
+/**
+ * The demo book, through the same services as the broker's buttons, each amount confirmed from its own preview, and no
+ * email. A customer whose email is taken is skipped (policyId null), so it can run on a database that already has it.
+ */
+export async function createDemoBook(actorUserId: string, deps: Deps) {
+  const book: { legalName: string; policyId: string | null }[] = [];
+  for (const { customer, annualRevenueCents, termStart, includeCyber, afterIssue } of DEMO_BOOK) {
+    const [taken] = await db.select({ id: users.id }).from(users).where(eq(users.email, customer.email));
+    if (taken) {
+      book.push({ legalName: customer.legalName, policyId: null });
+      continue;
+    }
+    const { netCents } = planIssue({ termStart, includeCyber, annualRevenueCents });
+    const { policyId } = await issuePolicy({ customer, termStartDate: termStart, includeCyber, annualRevenueCents, expectedNetCents: netCents }, actorUserId, { ...deps, ...quiet });
+    await afterIssue(policyId, actorUserId, deps);
+    book.push({ legalName: customer.legalName, policyId });
+  }
+  return book;
+}
+

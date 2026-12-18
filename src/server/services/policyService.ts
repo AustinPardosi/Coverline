@@ -1,9 +1,10 @@
 import { hash } from "bcryptjs";
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { buildStatement, payableNowCents, planAddCoverage, planCancellation, planCorrection, planIssue, planLimitChange, planRefundAllocation, planReinstatement, planRemoveCoverage, planRenewal, refundableCreditCents } from "@/domain/engine";
+import { PREMIUM_TYPES } from "@/domain/earned";
 import { AlreadyRenewedError, EmailTakenError, NotFoundError, PolicyChangedError } from "@/domain/errors";
 import { GL_LIMITS, glLimitOf, type GlLimit, rate, RATING } from "@/domain/rating";
-import type { Calc, CancellationBasis, Cents, CoverageCode, IsoDate, LedgerType, Plan, PolicyState } from "@/domain/types";
+import type { Calc, CancellationBasis, Cents, CoverageCode, IsoDate, Plan, PolicyState } from "@/domain/types";
 import { DEMO_PASSWORD } from "@/lib/demo";
 import { formatDate, formatRating } from "@/lib/format";
 import { db } from "@/server/db/client";
@@ -182,7 +183,7 @@ export async function loadState(q: typeof db | Tx, policyId: string) {
   const coverageRows = await q.select().from(coverages).where(and(eq(coverages.policyId, policyId), isNull(coverages.supersededByTransactionId)));
   const lines = await q.select().from(ledgerEntries).where(eq(ledgerEntries.policyId, policyId)).orderBy(asc(ledgerEntries.seq));
   const paymentRows = await q
-    .select({ id: payments.id, displayId: payments.displayId, amountCents: payments.amountCents, status: payments.status })
+    .select({ id: payments.id, displayId: payments.displayId, amountCents: payments.amountCents, status: payments.status, refundable: payments.refundable }) // refundable: refund allocation skips a disputed charge Stripe will not refund
     .from(payments)
     .where(eq(payments.policyId, policyId));
   const refundRows = await q
@@ -460,7 +461,6 @@ export async function renewPolicy(policyId: string, input: { reason: string; exp
 
 const COVERAGE_ORDER = { GL: 0, CYBER: 1 } as const;
 /** The lines a transaction posts itself, inside its own DB transaction (a cancellation's refund lines come later, from Stripe). */
-export const PREMIUM_TYPES = new Set<LedgerType>(["premium_charge", "premium_reversal", "return_premium"]);
 
 /** Everything the broker's policy workspace shows, or null when there is no such policy. */
 export type CancellationInput = { cancelDate: IsoDate; basis?: CancellationBasis }; // basis: who asked, pro-rata by default

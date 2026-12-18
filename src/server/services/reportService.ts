@@ -1,14 +1,14 @@
 import { and, asc, eq, inArray, max, min, sql } from "drizzle-orm";
 import { COMMISSION_RATE, commissionCents } from "@/domain/commission";
 import { daysBetween } from "@/domain/dates";
-import { earnedPremium, reportDates } from "@/domain/earned";
+import { earnedPremium, PREMIUM_TYPES, reportDates } from "@/domain/earned";
 import { InvalidDateError } from "@/domain/errors";
 import { earning, posting, trialBalance } from "@/domain/journal";
 import type { IsoDate } from "@/domain/types";
 import { formatDate } from "@/lib/format";
 import { db } from "@/server/db/client";
 import { customers, ledgerEntries, policies, policyTransactions } from "@/server/db/schema";
-import { loadState, PREMIUM_TYPES } from "./policyService";
+import { loadState } from "./policyService";
 
 /** The first term start and the last term end in the book, or null with no policies: where the earned premium report can open. */
 export async function bookSpan(): Promise<{ start: IsoDate; end: IsoDate } | null> {

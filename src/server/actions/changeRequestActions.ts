@@ -26,15 +26,20 @@ export async function requestChange(policyId: string, _prev: ActionResult<{ disp
 
 const Close = z.discriminatedUnion("outcome", [
   z.object({ outcome: z.literal("done"), note: z.string().trim().max(1000, "Keep the note under 1,000 characters.").default("") }),
-  z.object({ outcome: z.literal("declined"), note: z.string().trim().min(1, "Say why: the customer reads this note.").max(1000, "Keep the note under 1,000 characters.") }),
+  z.object({ outcome: z.literal("declined"), note: z.string().trim().min(1, "Say why: the policyholder reads this note.").max(1000, "Keep the note under 1,000 characters.") }),
 ]);
 
 /** The broker closes a request: done (after making the change) or declined, with a note the policyholder reads. */
 export async function resolveChangeRequest(policyId: string, requestId: string, _prev: ActionResult<null> | null, formData: FormData): Promise<ActionResult<null>> {
   const session = await requireRole("broker");
+  if (!z.uuid().safeParse(policyId).success || !z.uuid().safeParse(requestId).success) return { ok: false, error: { code: "NotFoundError", message: "Change request not found." } };
   const close = Close.safeParse(Object.fromEntries(formData));
   if (!close.success) return { ok: false, error: { code: "invalid_input", message: close.error.issues[0].message } };
-  await changeRequestService.resolveChangeRequest(requestId, policyId, close.data, session.userId);
+  try {
+    await changeRequestService.resolveChangeRequest(requestId, policyId, close.data, session.userId); // closing a closed request again changes nothing
+  } catch (error) {
+    return toFailure(error);
+  }
   revalidatePath(`/broker/policies/${policyId}`);
   revalidatePath("/broker");
   return { ok: true, data: null };

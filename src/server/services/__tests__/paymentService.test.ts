@@ -303,12 +303,32 @@ describe("card disputes: the card issuer takes a payment back", () => {
     expect(stripe.calls.at(-1)).toEqual({
       method: "disputes.update",
       params: { id: dispute.id, evidence: { uncategorized_text: "Policy CVL-2027-000001 was issued and is in force; declarations DOC-000001." }, submit: true },
-      options: { idempotencyKey: `PAY-000001:dispute-evidence:${paymentId}` },
+      options: { idempotencyKey: expect.stringMatching(new RegExp(`^PAY-000001:dispute-evidence-\\w+:${paymentId}$`)) },
     });
     expect((await workspace()).payments[0].disputeStatus).toBe("under_review");
     expect(await listIntegrationEvents({ direction: "outbound" })).toContainEqual(
-      expect.objectContaining({ type: "POST /v1/disputes/:id", externalId: `PAY-000001:dispute-evidence:${paymentId}`, outcome: "processed", paymentId }),
+      expect.objectContaining({ type: "POST /v1/disputes/:id", externalId: expect.stringMatching(/^PAY-000001:dispute-evidence-/), outcome: "processed", paymentId }),
     );
+  });
+
+  it("a retry of the same evidence reuses its key; edited evidence is a new attempt with a new key", async () => {
+    const { stripe, paymentId, intentId } = await paid();
+    const dispute = stripe.disputePayment(intentId);
+    await handleStripeEvent(stripeEvent("evt_d1", "charge.dispute.funds_withdrawn", dispute.id), { stripe });
+    const keys: (string | undefined)[] = [];
+    const update = stripe.disputes.update;
+    stripe.disputes.update = async (_id, _params, options) => {
+      keys.push(options.idempotencyKey); // Stripe never answers
+      throw new Error("Stripe is unreachable");
+    };
+    await expect(submitDisputeEvidence(paymentId, { text: "First draft" }, { stripe })).rejects.toThrow(StripeUnavailableError);
+    await expect(submitDisputeEvidence(paymentId, { text: "First draft" }, { stripe })).rejects.toThrow(StripeUnavailableError);
+    stripe.disputes.update = update;
+    await submitDisputeEvidence(paymentId, { text: "Edited: the declarations were emailed at issue" }, { stripe });
+    keys.push((stripe.calls.at(-1)!.options as { idempotencyKey?: string }).idempotencyKey);
+
+    expect(keys[1]).toBe(keys[0]); // the same evidence again: a retry
+    expect(keys[2]).not.toBe(keys[0]); // other evidence: a new attempt
   });
 
   it("Accept closes the dispute in Stripe as lost: the dispute line stays and the $3,650.00 stays due", async () => {

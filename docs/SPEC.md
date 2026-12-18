@@ -16,7 +16,7 @@ We build **Coverline**, a policy administration platform for Corgi’s Track 1. 
 | Live debrief | 15 | Preview before every money change, a “Trace this amount” drawer, formulas shown in plain words |
 | Engineering judgment | 10 | Pure policy engine with unit tests, idempotent webhooks, database-enforced append-only ledger, dated decision log |
 
-**In scope:** one product (Startup Liability) with a General Liability base and a Cyber add-on; issue, pay, add coverage, correct an effective date, cancel, refund; broker and policyholder roles; two AI helpers that fill forms and explain bills but never do money math.
+**In scope:** one product (Startup Liability) with a General Liability base and a Cyber add-on, rated on revenue; issue, pay, add or remove coverage, change limits, correct an effective date, cancel (pro-rata or short-rate), refund, reinstate, renew; card disputes; policyholder change requests; reports (earned premium, journal, commissions, Stripe reconciliation); broker and policyholder roles; two AI helpers that fill forms and explain bills but never do money math.
 
 **Out of scope, documented as next steps:** claims, broker commission payouts (the commission report is read-only, at a flat 15%), taxes and fees, installment plans, a state's short-rate table (short-rate here is a flat 90% with a 25% minimum earned premium), one combined balance across several policies (each policy keeps its own balance), ACH returns (a bank payment taken back after it succeeded). Card disputes are in scope: see the ledger table and the webhook events.
 
@@ -68,7 +68,7 @@ Two roles share one app and one database; the role on the session decides which 
 
 The login page has two buttons, “Continue as broker” and “Continue as policyholder”, so reviewers switch roles in one click.
 
-**Seed data:** Acme Robotics with policy CVL-2027-000001 already paid, including a paid Cyber add-on: the exact starting point of the test scenario. The seed script makes real Stripe test payments so every seeded amount has a real Stripe ID behind it. It builds the policy through the same service as the “Demo scenarios” menu (“Paid in full”), at the real time it runs.
+**Seed data:** Acme Robotics with policy CVL-2027-000001 already paid, including a paid Cyber add-on: the exact starting point of the test scenario. The seed script makes real Stripe test payments so every seeded amount has a real Stripe ID behind it. It builds the policy through the same service as the “Demo scenarios” menu (“Paid in full”), at the real time it runs. Six more customers fill the book, each policy left in a different state (amount due after a limit change, unpaid minimum premium, paid, cancelled short-rate and refunded, correction credit, disputed card payment). The seed skips what is already there (the demo users, Acme’s policy, each book customer by email), so it also tops up a database that has data.
 
 **Every new customer gets a login.** When the broker creates a customer, Coverline also creates a policyholder user with the customer’s email and the demo password `Coverline-Demo-2026`, and shows both on the confirmation screen. That is how reviewers run the whole flow on a fresh customer, both roles included. If the email already has a login, issuing is refused (“That email already has a login; use another email”): one customer has one policyholder login and can have several policies, each with its own balance.
 
@@ -444,7 +444,11 @@ rate(code: 'GL' | 'CYBER', revenueCents: Cents, limit?: '1M/2M' | '2M/4M'): { ra
 planIssue(input: { termStart: IsoDate; includeCyber: boolean; annualRevenueCents: Cents }): Plan & { termEnd: IsoDate; termDays: number }
 planAddCoverage(s: PolicyState, input: { code: 'CYBER'; effectiveDate: IsoDate }): Plan
 planCorrection(s: PolicyState, input: { coverageId: string; newEffectiveDate: IsoDate }): Plan
-planCancellation(s: PolicyState, input: { cancelDate: IsoDate }): Plan & { refundCents: Cents }
+planLimitChange(s: PolicyState, input: { limit: '1M/2M' | '2M/4M'; effectiveDate: IsoDate }): Plan
+planRemoveCoverage(s: PolicyState, input: { code: 'CYBER'; effectiveDate: IsoDate }): Plan
+planRenewal(s: PolicyState): Plan & { termStart: IsoDate; termEnd: IsoDate; termDays: number }
+planCancellation(s: PolicyState, input: { cancelDate: IsoDate; basis?: 'pro_rata' | 'short_rate' }): Plan & { refundCents: Cents }
+planReinstatement(s: PolicyState): Plan                              // reverses the cancellation's return premiums, re-bills
 planRefundAllocation(s: PolicyState, amountCents: Cents): { paymentId: string; amountCents: Cents }[]
 refundableCreditCents(s: PolicyState): Cents                         // credit - pending refunds, never below 0
 buildStatement(entries: LedgerEntry[]): StatementRow[]               // adds running balance and reversed-by

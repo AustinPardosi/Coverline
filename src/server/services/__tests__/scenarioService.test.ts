@@ -4,8 +4,10 @@ import { DEMO_POLICYHOLDER_EMAIL } from "@/lib/demo";
 import { db } from "@/server/db/client";
 import { truncateAll } from "@/server/db/truncate";
 import { handleStripeEvent } from "@/server/services/eventService";
+import { applyDisputesOf } from "@/server/services/paymentService";
 import { getPolicyWorkspace } from "@/server/services/policyService";
-import { createScenarioPolicy } from "@/server/services/scenarioService";
+import { refundCredit } from "@/server/services/refundService";
+import { createDemoBook, createScenarioPolicy } from "@/server/services/scenarioService";
 import { seedDemoPeople } from "@/server/test/demoPeople";
 import { fakeStripe, stripeEvent } from "@/server/test/fakeStripe";
 
@@ -121,8 +123,82 @@ describe("createScenarioPolicy", () => {
     expect(await handleStripeEvent(stripeEvent("evt_1", "charge.dispute.created", ws.payments[1].stripeDisputeId!), { stripe })).toEqual({ status: 200, outcome: "already_applied" });
   });
 
+  it("golden: the dispute on the $1,530.00 Cyber payment is won: dispute +153000, then dispute_reversal -153000", async () => {
+    const stripe = fakeStripe();
+    const { policyId } = await createScenarioPolicy(brokerId, { stripe }, "disputed");
+    const cyberIntent = (await getPolicyWorkspace(policyId))!.payments[1].stripePaymentIntentId!;
+    stripe.disputePayment(cyberIntent, { status: "won" });
+    await applyDisputesOf(cyberIntent, { stripe });
+
+    const ws = (await getPolicyWorkspace(policyId))!;
+    expect(ws.statement.slice(-2).map((r) => [r.type, r.amountCents, r.balanceCents])).toEqual([
+      ["dispute", 153000, 153000],
+      ["dispute_reversal", -153000, 0],
+    ]);
+  });
+
+  it("golden: Refund credit skips a disputed payment Stripe will not refund: disputed 365000 + 153000, refund 3500 comes from the 153000", async () => {
+    const stripe = fakeStripe();
+    const { policyId } = await createScenarioPolicy(brokerId, { stripe }, "correction_credit");
+    const glIntent = (await getPolicyWorkspace(policyId))!.payments[0].stripePaymentIntentId!;
+    stripe.disputePayment(glIntent, { status: "won" }); // the funds came back, but Stripe still refuses refunds on that charge
+    await applyDisputesOf(glIntent, { stripe });
+
+    await refundCredit(policyId, { expectedRefundCents: 3500 }, brokerId, { stripe });
+    const ws = (await getPolicyWorkspace(policyId))!;
+    expect(ws.payments.map((p) => [p.displayId, p.amountCents, p.refundable])).toEqual([
+      ["PAY-000001", 365000, false],
+      ["PAY-000002", 153000, true],
+    ]);
+    expect(ws.refunds.map((r) => [r.amountCents, r.paymentDisplayId])).toEqual([[3500, "PAY-000002"]]);
+  });
+
   it("refuses when the seeded Acme Robotics is missing", async () => {
     await truncateAll(db);
     await expect(createScenarioPolicy(brokerId, { stripe: fakeStripe() })).rejects.toThrow("Acme Robotics Inc. not found.");
   });
 });
+
+describe("createDemoBook", () => {
+  // Hand-worked from RATING_V2 (rate per $1,000 of revenue) and the pro-rata formula; days counted on a calendar.
+  it("adds six customers, each policy in a different state, every number from the engine; run again, it adds nothing", async () => {
+    const stripe = fakeStripe();
+    const book = await createDemoBook(brokerId, { stripe });
+    expect(book.map((b) => b.legalName)).toEqual([
+      "Bluewater Freight LLC",
+      "Harbor & Pine Coffee Co.",
+      "Kestrel Health Analytics Inc.",
+      "Quill & Ledger Accounting LLP",
+      "Redwood Ridge Solar Inc.",
+      "Kite Hill Drone Works Inc.",
+    ]);
+
+    const ws = await Promise.all(book.map((b) => getPolicyWorkspace(b.policyId!).then((w) => w!)));
+    const [bluewater, harbor, kestrel, quill, redwood, kite] = ws;
+    // $10M: GL 1460000 + Cyber 730000 paid; GL $2M/$4M from Apr 1: -1460000 + 360000 (90 days) + 1650000 (275 days at 150%)
+    expect(bluewater.statement.slice(-3).map((l) => l.amountCents)).toEqual([-1460000, 360000, 1650000]);
+    expect(bluewater.balanceCents).toBe(550000);
+    // $300k: GL rated 43800, the 100000 minimum applies; nothing paid yet
+    expect([harbor.balanceCents, harbor.payments.length]).toEqual([100000, 0]);
+    // $6M: GL 876000 + Cyber 438000, paid in full
+    expect([kestrel.premiumCents, kestrel.balanceCents]).toEqual([1314000, 0]);
+    // $1.8M from Jan 15: the insured cancels Jun 15 (151 days used), short-rate: GL -138672, Cyber -69336, refunded
+    expect(quill.policy.status).toBe("cancelled");
+    expect(quill.statement.filter((l) => l.type === "return_premium").map((l) => [l.amountCents, l.calc?.rule])).toEqual([
+      [-138672, "short_rate"],
+      [-69336, "short_rate"],
+    ]);
+    expect(quill.refunds.map((r) => [r.amountCents, r.status])).toEqual([[208008, "succeeded"]]);
+    expect(quill.balanceCents).toBe(0);
+    // $4.2M: GL 613200 paid; Cyber (306600 a year) from Mar 1, 257040, paid; corrected to Mar 8: 251160, a 5880 credit
+    expect(redwood.balanceCents).toBe(-5880);
+    // $3M from Feb 1: GL 438000 + Cyber 219000 paid with Stripe's dispute card: disputed, all of it due again
+    expect(kite.payments.map((p) => [p.amountCents, p.status, p.disputeStatus])).toEqual([[657000, "succeeded", "needs_response"]]);
+    expect(kite.balanceCents).toBe(657000);
+    expect(ws.map((w) => w.policy.policyNumber.slice(0, 9))).toEqual(Array(6).fill("CVL-2027-"));
+
+    const again = await createDemoBook(brokerId, { stripe });
+    expect(again.every((b) => b.policyId === null)).toBe(true); // each customer already there: skipped
+  });
+});
+

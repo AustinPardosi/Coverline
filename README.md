@@ -15,7 +15,7 @@
 [![Postgres](https://img.shields.io/badge/Postgres-Neon-4169e1?logo=postgresql&logoColor=white)](drizzle/)
 [![Stripe](https://img.shields.io/badge/Stripe-test_mode-635bff?logo=stripe&logoColor=white)](#integrations)
 [![Mailtrap](https://img.shields.io/badge/Mailtrap-Email_Sandbox-22d172)](#integrations)
-[![Tests](https://img.shields.io/badge/tests-351_passing-e8a33d?logo=vitest&logoColor=white)](#testing)
+[![Tests](https://img.shields.io/badge/tests-356_passing-e8a33d?logo=vitest&logoColor=white)](#testing)
 
 **[Live app](https://coverline-beta.vercel.app)** · **[Video](#try-it)** · **[Reviewer path](#reviewer-path-2-minutes)** · **[Decision log](docs/decision-log.md)** · **[Spec](docs/SPEC.md)**
 
@@ -486,7 +486,7 @@ Rules that matter are enforced as low in the stack as possible, so a bug in one 
 ```text
 src/domain/__tests__       133 tests   engine + money + rating + earned premium + commission + journal: every golden number, exact to the cent
 src/lib/__tests__           21 tests   formatting (cents, signs, UTC dates, rating worksheet lines, Stripe dashboard links)
-src/server/**/__tests__    197 tests   services on a real Postgres 18 (Docker); Stripe, Mailtrap and OpenRouter faked at the boundary
+src/server/**/__tests__    202 tests   services on a real Postgres 18 (Docker); Stripe, Mailtrap and OpenRouter faked at the boundary
 ```
 
 CI (GitHub Actions, `.github/workflows/ci.yml`) runs typecheck, lint and every test, services included on a Postgres 18 container, on each push to `main` and each pull request.
@@ -541,7 +541,7 @@ npm install
 cp .env.example .env.local   # fill in Neon, the Stripe test key and the Mailtrap sandbox; OpenRouter is optional
 
 npm run db:migrate           # migrations, incl. the append-only trigger and display-ID sequences
-npm run db:seed              # demo users + Acme Robotics + CVL-2027-000001 (real Stripe test payments, no emails)
+npm run db:seed              # demo users, Acme Robotics + CVL-2027-000001, six more customers in different states; skips what is already there
 npm run stripe:listen        # second terminal: copy the printed whsec_ into STRIPE_WEBHOOK_SECRET
 npm run dev                  # http://localhost:3000
 ```

@@ -66,9 +66,12 @@ export function formatFormula(calc: Calc, type?: string): string {
   return type === "premium_reversal" ? `−(${earned})` : earned;
 }
 
+/** Revenue in whole dollars: $2,500,000. */
+export const formatRevenue = (cents: number) => formatMoney(cents).replace(/\.00$/, "");
+
 /** One rating worksheet line: "$2,500,000 ÷ $1,000 × $1.46 × 150% = $5,475.00", and the minimum when it applies. */
 export function formatRating(r: ReturnType<typeof rate>): string {
-  const revenue = formatMoney(r.revenueCents).replace(/\.00$/, "");
+  const revenue = formatRevenue(r.revenueCents);
   const factor = r.factorPercent === 100 ? "" : ` × ${r.factorPercent}%`;
   const rated = `${revenue} ÷ $1,000 × ${formatMoney(r.ratePerThousandCents)}${factor} = ${formatMoney(r.ratedCents)}`;
   return r.ratedCents < r.minimumCents ? `${rated}, minimum ${formatMoney(r.minimumCents)} applies` : rated;

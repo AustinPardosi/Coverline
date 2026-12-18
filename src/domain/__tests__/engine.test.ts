@@ -773,7 +773,7 @@ describe("planCancellation, short-rate: the insured asked to cancel", () => {
     expect(earnedPremium(book.state, "2027-06-01")).toMatchObject({ premiumCents: 269600, earnedCents: 197000 }); // GL 151000, Cyber 46000
     const after = earnedPremium(book.state, "2027-07-01");
     expect(after).toMatchObject({ premiumCents: 269600, earnedCents: 269600, unearnedCents: 0 });
-    expect(after.lines.map((l) => [l.code, l.earnedCents, l.penaltyCents])).toEqual([
+    expect(after.lines.map((l) => [l.code, l.earnedCents, l.shortRateKeptCents])).toEqual([
       ["GL", 199400, 18400],
       ["CYBER", 70200, 9200],
     ]);
