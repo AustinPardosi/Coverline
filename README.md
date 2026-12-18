@@ -575,7 +575,7 @@ npm run typecheck && npm run lint
 | Only reinstatement after cancellation, at any time and without a lapse; no cancelling while a payment is pending, no reinstating while a refund is | Each would need a rule for money that is already moving | A reinstatement window and reinstatement with a lapse in coverage, and a cancellation that waits for, or cancels, the pending payment |
 | New business always makes a new customer; only a renewal gives a customer a second policy | The policyholder login is the customer's email | Issuing new business to an existing customer, which also makes the customer-level account above useful |
 
-**Out of scope:** claims, commissions, underwriting, and ACH returns or disputes after a payment succeeded.
+**Out of scope:** claims, underwriting, and ACH returns or disputes after a payment succeeded. Commissions exist only as a report at a flat 15%: there are no producer splits or commission payouts.
 
 ---
 

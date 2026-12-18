@@ -18,7 +18,7 @@ We build **Coverline**, a policy administration platform for Corgi’s Track 1. 
 
 **In scope:** one product (Startup Liability) with a General Liability base and a Cyber add-on; issue, pay, add coverage, correct an effective date, cancel, refund; broker and policyholder roles; two AI helpers that fill forms and explain bills but never do money math.
 
-**Out of scope, documented as next steps:** claims, broker commissions, taxes and fees, installment plans, short-rate cancellation penalties, one combined balance across several policies (each policy keeps its own balance), ACH returns and disputes after a payment succeeded.
+**Out of scope, documented as next steps:** claims, broker commission payouts (the commission report is read-only, at a flat 15%), taxes and fees, installment plans, short-rate cancellation penalties, one combined balance across several policies (each policy keeps its own balance), ACH returns and disputes after a payment succeeded.
 
 ## Naming
 
