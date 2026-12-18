@@ -17,7 +17,7 @@
 [![Mailtrap](https://img.shields.io/badge/Mailtrap-Email_Sandbox-22d172)](#integrations)
 [![Tests](https://img.shields.io/badge/tests-356_passing-e8a33d?logo=vitest&logoColor=white)](#testing)
 
-**[Live app](https://coverline-beta.vercel.app)** · **[Video](#try-it)** · **[Reviewer path](#reviewer-path-2-minutes)** · **[Decision log](docs/decision-log.md)** · **[Spec](docs/SPEC.md)**
+**[Live app](https://coverline-beta.vercel.app)** · **[Video](#try-it)** · **[Screenshots](#a-look-around)** · **[Reviewer path](#reviewer-path-2-minutes)** · **[Decision log](docs/decision-log.md)** · **[Spec](docs/SPEC.md)**
 
 </div>
 
@@ -35,9 +35,30 @@ An insurance policy is a promise that changes over time. Coverage gets added, a 
 
 > **The one-line idea:** if a regulator, an accountant or the customer points at any number, the app can say where it came from: the formula, the action that caused it, and the Stripe record behind it.
 
+<p align="center">
+  <img src="docs/screenshots/policy.jpg" alt="A broker's policy page: Bluewater Freight, $5,500.00 due, General Liability raised from $1M/$2M to $2M/$4M on Apr 1, with the replaced coverage row kept and marked" width="100%">
+  <br>
+  <sub>A policy mid-term: General Liability's limits were raised on Apr 1, so the old row is kept and marked replaced, and the bars show each stretch.</sub>
+</p>
+
+## Highlights
+
+- **Every number explains itself.** Click any statement line: the formula, the days, the rating worksheet, the transaction, who did it and why, the email it sent, and the balance before and after. [See it](#a-look-around)
+- **History can't be rewritten.** A Postgres trigger refuses `UPDATE` and `DELETE` on the ledger. A wrong charge is reversed and replaced, never edited, so the statement keeps the whole story.
+- **Preview, then confirm, under a lock.** Every money action shows its lines first. Confirming re-plans under `select … for update` and refuses with "Policy changed, preview again" if anything moved.
+- **Real Stripe, end to end.** Card Checkout, US bank debits that stay pending until they clear, refunds, refunds that fail after succeeding, and card disputes, all through 13 signed, de-duplicated webhooks. Reconciliation checks every row against Stripe and repairs a missed webhook in one click.
+- **Real email, confirmed.** Each document goes to the Mailtrap sandbox as a PDF, and **Check emails** reads the sandbox back, so "sent" becomes "captured".
+- **The books, from the same lines.** A double-entry journal with a trial balance, earned and unearned premium as of any date, and commissions with chargebacks. Nothing is stored twice; each report ties out with another.
+- **The full policy lifecycle.** Issue with revenue-based rating, add Cyber, correct a date, remove Cyber, change limits mid-term, renew, cancel pro-rata or short-rate, and reinstate.
+- **The statement as it was.** Pick any past transaction (T1, T2, …) and see the statement exactly as it stood then.
+- **AI that can't touch money.** It reads a customer's email and fills in the right form, quoting the sentence it used; the engine does the maths and the broker confirms.
+- **356 tests.** Every golden number to the cent, property tests over every day of 365- and 366-day terms, and service tests on a real Postgres.
+- **Works on a phone**, for both the broker and the policyholder.
+
 ## Contents
 
 - [Try it](#try-it)
+- [A look around](#a-look-around)
 - [The story of one policy](#the-story-of-one-policy)
 - [Features](#features)
 - [How it works](#how-it-works)
@@ -78,6 +99,85 @@ The sign-in page has a one-click button for each role. Everything runs in test m
 7. As the policyholder, make a **certificate of insurance** for "BigCo Inc." and click **Check it**. That public page is what BigCo sees. Correct or cancel the policy as the broker, and the same link says so.
 
 You can also paste the broker's note into **Email to action** on the policy page. The AI fills in the same correction form, and you still preview and confirm.
+
+---
+
+## A look around
+
+Every screenshot is the deployed app on the demo data.
+
+<table>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/screenshots/book.jpg" alt="The broker's policy list with four KPI tiles and nine policies">
+<p><b>The book.</b> Every policy with its status, coverages, balance and last activity. The tiles are summed from the ledger, never typed.</p>
+</td>
+<td width="50%" valign="top">
+<img src="docs/screenshots/preview.jpg" alt="Correct Cyber's effective date preview: reversal −$1,530.00, new charge +$1,565.00, net +$35.00">
+<p><b>Preview, then confirm.</b> Moving Cyber's start from Mar 1 to Feb 22 reverses the old charge (−$1,530.00) and posts a new one (+$1,565.00), each with its formula. Net +$35.00.</p>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/screenshots/email-to-action.jpg" alt="Email to action: the AI filled in the correction form and quotes the customer's sentence">
+<p><b>Email to action.</b> Paste a customer's email and the AI opens the right form, already filled in, quoting the exact sentence it used. It never computes or posts money.</p>
+</td>
+<td width="50%" valign="top">
+<img src="docs/screenshots/statement-as-recorded.jpg" alt="The statement as recorded after the correction: the old charge struck through and reversed by L-000047">
+<p><b>The statement, as recorded.</b> The old charge stays, struck through and "reversed by L-000047". T1…T4 show the statement exactly as it stood after each transaction.</p>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/screenshots/trace.jpg" alt="Trace drawer for +$1,565.00: 313 of 365 days, the formula, the revenue rating, who, why, the Mailtrap ID and the balance">
+<p><b>Trace any line.</b> $1,825.00 × 313 ÷ 365 = $1,565.00, the revenue it was rated on, the transaction, who and why, the email it sent, and the balance before and after.</p>
+</td>
+<td width="50%" valign="top">
+<img src="docs/screenshots/policyholder.jpg" alt="The policyholder's policy page: coverage in plain words, Paid up $0.00, covered and returned days">
+<p><b>The policyholder's view.</b> Coverage in plain words, what they owe, the days covered and returned, and a statement with no internal codes.</p>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/screenshots/why-this-amount.jpg" alt="Why this amount? for the policyholder: the formula and a start date that was corrected">
+<p><b>"Why this amount?"</b> The same trace in the customer's words: "A start date on your policy was corrected."</p>
+</td>
+<td width="50%" valign="top">
+<img src="docs/screenshots/dispute.jpg" alt="A card payment marked Disputed, needs response, with Submit evidence and Accept dispute">
+<p><b>Card disputes.</b> Stripe takes the money back, Coverline posts it as due again, and the broker submits evidence or accepts, right on the payment.</p>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/screenshots/reconciliation.jpg" alt="Stripe reconciliation: payments, refunds and disputes all tie out">
+<p><b>Reconciliation.</b> Every payment, refund and dispute checked against Stripe: $73,514.40 collected = $73,514.40 on the ledger. Everything ties out.</p>
+</td>
+<td width="50%" valign="top">
+<img src="docs/screenshots/journal.jpg" alt="Journal: trial balance with debits equal to credits, and one journal entry per ledger line">
+<p><b>Journal.</b> The ledger as double entry: a trial balance where debits equal credits, and each account ties out with another screen.</p>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/screenshots/earned-premium.jpg" alt="Earned premium report as of Jul 1, 2027, with each policy's formula">
+<p><b>Earned premium.</b> Earned and unearned for the whole book as of any date, each figure with its formula. Unearned is exactly what a cancellation that day would return.</p>
+</td>
+<td width="50%" valign="top">
+<img src="docs/screenshots/commissions.jpg" alt="Commission report: 15% of each transaction's premium, with chargebacks">
+<p><b>Commissions.</b> 15% of the premium each transaction wrote. Returned premium takes its share back as a chargeback.</p>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/screenshots/integration-log.jpg" alt="Integration log of Stripe and Mailtrap calls with outcomes such as Processed and Already applied">
+<p><b>Integration log.</b> Every Stripe event and every outbound call. A webhook that arrives after the action already applied it shows "Already applied" and posts nothing.</p>
+</td>
+<td width="50%" valign="top">
+<img src="docs/screenshots/sign-in.jpg" alt="Sign-in page with one-click demo buttons for the broker and the policyholder">
+<p><b>Sign in.</b> One click for each demo role. Everything runs in test mode.</p>
+</td>
+</tr>
+</table>
 
 ---
 
@@ -180,6 +280,7 @@ Rule of thumb: every day earlier adds $5.00, and every day later takes $5.00 off
 - **Documents:** declarations, endorsements and cancellation notice as PDFs, the same bytes that were emailed
 - **Certificates of insurance, self-serve:** type who needs proof of insurance, get the PDF in seconds, and send them its link so they can check it later
 - **Ask for a change** in their own words and follow it: waiting, done or declined, with the broker's answer
+- **Works on a phone:** the header folds into two rows, tab bars scroll, and statement lines stack, so nothing overflows sideways (the broker's screens too)
 
 </td>
 </tr>
@@ -457,7 +558,19 @@ Two external services, both in sandbox mode, carry the workflow end to end:
 
 </details>
 
-**Evidence:** [docs/evidence/](docs/evidence/) holds Stripe and Mailtrap screenshots, plus the integration log exported as JSON (`npm run evidence:export`, client secrets redacted).
+### Sandbox evidence
+
+From the deployed app's own runs, in [docs/evidence/](docs/evidence/):
+
+| Evidence | What it shows |
+| --- | --- |
+| [Stripe: refund](docs/evidence/stripe-refund.jpg) | The $3,650.00 card payment for CVL-2027-000010, partly refunded: "Successfully refunded $2,760.00", the same refund the cancellation posted |
+| [Stripe: card dispute](docs/evidence/stripe-dispute.jpg) | Kite Hill's $6,570.00 payment, disputed as fraudulent and waiting for a response, as Coverline shows it |
+| [Stripe: webhook endpoint](docs/evidence/stripe-webhook-endpoint.jpg) | The production endpoint on API `2026-11-18.endive`, listening to 13 events: 66 deliveries, 0 failed |
+| [Mailtrap: sandbox](docs/evidence/mailtrap-sandbox.jpg) | The cancellation notice for CVL-2027-000010-T4 with its PDF attached, next to the other emails Coverline sent |
+| [Integration log](docs/evidence/integration-log.json) | All 101 integration events from production (`npm run evidence:export`, client secrets redacted): 61 processed, 15 already applied, 25 ignored as unknown, 0 errors |
+
+"Ignored as unknown" is a webhook for a payment this database doesn't hold, for example one made from a dev database that shares the Stripe sandbox. It is recorded and answered 200, and nothing posts.
 
 ---
 
@@ -526,7 +639,7 @@ src/
   pdf/                  Declarations, Endorsement, CancellationNotice
   proxy.ts              /broker/* is broker only, /account/* is policyholder only
 drizzle/                migrations, incl. the append-only trigger and display-ID sequences
-docs/                   SPEC.md, decision-log.md, PROMPTS.md, evidence/
+docs/                   SPEC.md, decision-log.md, PROMPTS.md, evidence/ (sandbox proof), screenshots/
 design-system/          logo, IBM Plex fonts, color tokens
 ```
 
@@ -548,7 +661,7 @@ npm run dev                  # http://localhost:3000
 
 ```bash
 npm run test:db              # Postgres 18 in Docker on 127.0.0.1:54329, used only by the service tests
-npm test                     # 325 tests
+npm test                     # 356 tests
 npm run typecheck && npm run lint
 ```
 
