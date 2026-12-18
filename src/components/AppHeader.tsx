@@ -26,11 +26,12 @@ export function AppHeader({ name, role, links, width }: { name: string; role: st
 
   return (
     <header className="sticky top-0 z-20 border-b border-line bg-surface">
-      <div className={cn("mx-auto flex h-16 w-full items-center gap-4 px-6", width)}>
-        <Link href={links[0].href} className="shrink-0">
+      {/* Below lg the nav drops to its own scrolling row under the logo, so no link gets squeezed. */}
+      <div className={cn("mx-auto flex w-full flex-wrap items-center gap-x-4 px-4 sm:px-6 lg:h-16 lg:flex-nowrap", width)}>
+        <Link href={links[0].href} className="flex h-14 shrink-0 items-center lg:h-auto">
           <Logo className="h-6 w-auto" />
         </Link>
-        <nav className="flex gap-1 overflow-x-auto">
+        <nav className="order-last flex w-full gap-1 overflow-x-auto pb-2 lg:order-none lg:w-auto lg:pb-0">
           {links.map((link) => (
             <Link
               key={link.href}
@@ -46,8 +47,8 @@ export function AppHeader({ name, role, links, width }: { name: string; role: st
             </Link>
           ))}
         </nav>
-        <div className="ml-auto flex items-center gap-4">
-          <span title="Stripe and Mailtrap sandboxes: no real money moves" className="hidden rounded-full bg-marigold px-2.5 py-0.5 text-label whitespace-nowrap text-on-marigold md:inline">
+        <div className="ml-auto flex items-center gap-2 sm:gap-4">
+          <span title="Stripe and Mailtrap sandboxes: no real money moves" className="rounded-full bg-marigold px-2.5 py-0.5 text-label whitespace-nowrap text-on-marigold">
             Test mode
           </span>
           {/* The name sits in the avatar's tooltip: the nav links need the room. */}
@@ -60,7 +61,7 @@ export function AppHeader({ name, role, links, width }: { name: string; role: st
           <form action={signOut}>
             <Button type="submit" variant="ghost" size="sm">
               <LogOut />
-              Sign out
+              <span className="sr-only sm:not-sr-only">Sign out</span>
             </Button>
           </form>
         </div>

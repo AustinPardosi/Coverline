@@ -23,7 +23,7 @@ export function EmailToAction({ policyId, request }: { policyId: string; request
         <Sparkles />
         Email to action
       </Button>
-      <dialog ref={dialog} className="m-auto w-full max-w-lg rounded-md border border-line bg-surface p-0 text-ink shadow-overlay">
+      <dialog ref={dialog} className="m-auto w-[calc(100%-2rem)] max-w-lg rounded-md border border-line bg-surface p-0 text-ink shadow-overlay">
         <form action={action}>
           {request && <input type="hidden" name="changeRequestId" value={request.id} />}
           <div className="flex items-center justify-between gap-4 border-b border-line px-6 py-4">

@@ -74,17 +74,17 @@ export default async function Page({ searchParams }: PageProps<"/broker/earned-p
           </dl>
 
           <div className="space-y-2 rounded-md border border-line bg-surface p-4">
-            <div className="flex items-center justify-between text-sm">
-              <span className="flex items-center gap-2 text-ink-muted">
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm">
+              <span className="flex items-center gap-2 whitespace-nowrap text-ink-muted">
                 <CalendarDays className="size-4" strokeWidth={1.75} />
                 Book as of {formatDate(asOf)}
               </span>
               <span className="flex items-center gap-4 text-xs text-ink-muted">
-                <span className="flex items-center gap-1.5">
+                <span className="flex items-center gap-1.5 whitespace-nowrap">
                   <i aria-hidden className="size-2 rounded-full bg-brand" />
                   Earned {formatMoney(report.totals.earnedCents)}
                 </span>
-                <span className="flex items-center gap-1.5">
+                <span className="flex items-center gap-1.5 whitespace-nowrap">
                   <i aria-hidden className="size-2 rounded-full bg-marigold/60" />
                   Unearned {formatMoney(report.totals.unearnedCents)}
                 </span>

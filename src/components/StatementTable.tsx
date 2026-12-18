@@ -34,7 +34,7 @@ export function StatementTable({ rows, traces }: { rows: PolicyWorkspace["statem
               <TableCell className="font-mono text-xs">{r.displayId}</TableCell>
               <TableCell>{formatDate(r.effectiveDate)}</TableCell>
               <TableCell className="text-ink-muted">{formatMoment(r.postedAt)}</TableCell>
-              <TableCell className="whitespace-normal">
+              <TableCell className="min-w-56 whitespace-normal">
                 <TraceDrawer
                   trace={traces[i]}
                   className={cn(

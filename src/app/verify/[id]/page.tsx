@@ -61,7 +61,7 @@ export default async function VerifyPage({ params }: PageProps<"/verify/[id]">) 
   }[v.status]();
 
   return (
-    <main className="mx-auto w-full max-w-3xl flex-1 space-y-8 px-6 py-10">
+    <main className="mx-auto w-full max-w-3xl flex-1 space-y-8 px-4 py-8 sm:px-6 sm:py-10">
       <Logo className="h-7 w-auto" />
       <div className="space-y-1">
         <h1 className="text-display">Certificate {v.displayId}</h1>

@@ -73,7 +73,7 @@ export default async function Page({ searchParams }: PageProps<"/broker">) {
               {icon}
               {label}
             </dt>
-            <dd className="mt-2 text-2xl">{value}</dd>
+            <dd className="mt-2 text-xl sm:text-2xl">{value}</dd>
           </div>
         ))}
       </dl>

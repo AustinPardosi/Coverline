@@ -9,14 +9,14 @@ import { cn } from "@/lib/utils";
 export function ReportTabs() {
   const pathname = usePathname();
   return (
-    <nav aria-label="Reports" className="inline-flex flex-wrap gap-1 rounded-md border border-line bg-surface p-1">
+    <nav aria-label="Reports" className="flex w-fit max-w-full gap-1 overflow-x-auto rounded-md border border-line bg-surface p-1">
       {REPORTS.map((r) => (
         <Link
           key={r.href}
           href={r.href}
           aria-current={pathname === r.href ? "page" : undefined}
           className={cn(
-            "rounded-sm px-3 py-1 text-sm font-medium whitespace-nowrap text-ink-muted transition-colors hover:text-ink",
+            "shrink-0 rounded-sm px-3 py-1 text-sm font-medium whitespace-nowrap text-ink-muted transition-colors hover:text-ink",
             pathname === r.href && "bg-brand-tint text-brand hover:text-brand",
           )}
         >

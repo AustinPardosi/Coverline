@@ -50,13 +50,15 @@ export default async function Page() {
           </div>
           <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-line bg-paper/50 px-5 py-3 text-sm">
             {p.latestDocument ? (
-              <p className="flex items-center gap-2">
-                <FileText className="size-4 text-ink-muted" strokeWidth={1.75} />
-                Latest document:
-                <a href={`/api/documents/${p.latestDocument.id}`} target="_blank" rel="noreferrer" className="font-medium text-brand hover:underline">
-                  {DOCUMENT_KIND[p.latestDocument.kind]}
-                </a>
-                <span className="text-ink-muted">· {formatMoment(p.latestDocument.createdAt)}</span>
+              <p className="flex items-start gap-2">
+                <FileText className="mt-0.5 size-4 shrink-0 text-ink-muted" strokeWidth={1.75} />
+                <span>
+                  Latest document:{" "}
+                  <a href={`/api/documents/${p.latestDocument.id}`} target="_blank" rel="noreferrer" className="font-medium text-brand hover:underline">
+                    {DOCUMENT_KIND[p.latestDocument.kind]}
+                  </a>{" "}
+                  <span className="whitespace-nowrap text-ink-muted">· {formatMoment(p.latestDocument.createdAt)}</span>
+                </span>
               </p>
             ) : (
               <p className="text-ink-muted">No documents yet.</p>

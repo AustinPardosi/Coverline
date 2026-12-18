@@ -71,7 +71,7 @@ export function MoneyDialog({ trigger, title, confirmLabel, children, preview, c
       <Button variant="outline" onClick={() => dialog.current!.showModal()} className={cn(danger && "text-status-failed hover:text-status-failed")}>
         {trigger}
       </Button>
-      <dialog ref={dialog} onClose={reset} className="m-auto w-full max-w-lg rounded-md border border-line bg-surface p-0 text-ink shadow-overlay">
+      <dialog ref={dialog} onClose={reset} className="m-auto w-[calc(100%-2rem)] max-w-lg rounded-md border border-line bg-surface p-0 text-ink shadow-overlay">
         <form ref={form} onChange={(e) => (e.nativeEvent.target as HTMLInputElement).name !== "reason" && setShown(null)} onSubmit={(e) => e.preventDefault()}>
           <div className="flex items-center justify-between gap-4 border-b border-line px-6 py-4">
             <h2 className="text-heading">{title}</h2>

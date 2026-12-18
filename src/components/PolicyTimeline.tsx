@@ -24,14 +24,14 @@ export function PolicyTimeline({ timeline }: { timeline: PolicyWorkspace["timeli
         {timeline.map((t) => (
           <TableRow key={t.id} className="align-top">
             <TableCell className="font-mono text-xs">{t.displayId}</TableCell>
-            <TableCell className="space-y-1 whitespace-normal">
+            <TableCell className="min-w-56 space-y-1 whitespace-normal">
               <div className="font-medium">
                 {TRANSACTION_LABEL[t.type]}
                 {t.correctsDisplayId && <span className="font-mono text-xs font-normal whitespace-nowrap text-ink-muted"> · corrects {t.correctsDisplayId}</span>}
               </div>
               {t.reason && <div className="text-xs text-ink-muted">{t.reason}</div>}
               {t.aiSuggested && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-brand-tint px-2 py-0.5 text-label text-brand">
+                <span className="inline-flex items-center gap-1 rounded-full bg-brand-tint px-2 py-0.5 text-label whitespace-nowrap text-brand">
                   <Sparkles className="size-3" strokeWidth={1.75} />
                   AI suggested, broker confirmed
                 </span>

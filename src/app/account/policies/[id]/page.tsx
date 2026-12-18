@@ -104,7 +104,7 @@ export default async function Page({ params }: PageProps<"/account/policies/[id]
       </div>
 
       <Tabs defaultValue="statement">
-        <TabsList className="overflow-x-auto">
+        <TabsList>
           <TabsTrigger value="statement">
             <ScrollText />
             Statement
@@ -174,21 +174,28 @@ export default async function Page({ params }: PageProps<"/account/policies/[id]
                 const row = ws.statement[i];
                 const replaced = row.reversedByDisplayId !== null; // the original charge stays, marked, and is taken back below
                 return (
-                  <li key={t.lineId} className={cn("relative flex cursor-pointer flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 hover:bg-paper/60", replaced && "text-ink-muted")}>
-                    <span className="w-32">
-                      <span className="block">{formatDate(row.effectiveDate)}</span>
-                      <span className="block text-xs text-ink-muted">recorded {recordedOn(row.postedAt)}</span>
+                  // On a phone (a grid, placed by order): what happened and the amount, then the dates and the balance, then the trace link.
+                  <li
+                    key={t.lineId}
+                    className={cn("relative grid cursor-pointer grid-cols-[1fr_auto] gap-x-4 gap-y-0.5 px-4 py-3 hover:bg-paper/60 sm:flex sm:items-center", replaced && "text-ink-muted")}
+                  >
+                    <span className="order-1 text-xs text-ink-muted sm:order-none sm:w-32 sm:text-sm sm:text-inherit">
+                      <span className="whitespace-nowrap sm:block">
+                        {formatDate(row.effectiveDate)}
+                        <span className="sm:hidden"> ·</span>
+                      </span>{" "}
+                      <span className="whitespace-nowrap sm:block sm:text-xs sm:text-ink-muted">recorded {recordedOn(row.postedAt)}</span>
                     </span>
-                    <span className="min-w-0 flex-1">
+                    <span className="min-w-0 sm:flex-1">
                       <span className={cn("block", replaced && "line-through decoration-line-strong")}>{t.title}</span>
                       {replaced && <span className="block text-xs">Replaced by a change below</span>}
                     </span>
-                    <Money cents={t.amountCents} signed className={cn("w-28 text-right", replaced && "line-through decoration-line-strong")} />
-                    <span className="w-28 text-right">
-                      <span className="sr-only">Balance after this line: </span>
+                    <Money cents={t.amountCents} signed className={cn("text-right sm:w-28", replaced && "line-through decoration-line-strong")} />
+                    <span className="order-1 text-right text-xs text-ink-muted sm:order-none sm:w-28 sm:text-sm sm:text-inherit">
+                      <span className="sm:sr-only">Balance </span>
                       <Money cents={row.balanceCents} />
                     </span>
-                    <TraceDrawer trace={t} className="w-32 text-right text-sm text-brand after:absolute after:inset-0 hover:underline">
+                    <TraceDrawer trace={t} className="order-2 mt-1 text-xs text-brand after:absolute after:inset-0 hover:underline sm:order-none sm:mt-0 sm:w-32 sm:text-right sm:text-sm">
                       Why this amount?
                     </TraceDrawer>
                   </li>
@@ -196,8 +203,8 @@ export default async function Page({ params }: PageProps<"/account/policies/[id]
               })}
               <li className={cn("flex items-center justify-end gap-x-4 px-4 py-3 font-medium", closing.className)}>
                 <span>{closing.label}</span>
-                <Money cents={Math.abs(ws.balanceCents)} className="w-28 text-right" />
-                <span className="w-32" />
+                <Money cents={Math.abs(ws.balanceCents)} className="text-right sm:w-28" />
+                <span className="hidden w-32 sm:block" />
               </li>
             </ul>
           )}
@@ -209,18 +216,20 @@ export default async function Page({ params }: PageProps<"/account/policies/[id]
           ) : (
             <ul className="divide-y divide-line rounded-md border border-line bg-surface text-sm">
               {payments.map((p) => (
-                <li key={p.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
-                  <span className="flex size-8 items-center justify-center rounded-md bg-paper text-ink-muted">
+                <li key={p.id} className="flex items-center gap-3 px-4 py-3">
+                  <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-paper text-ink-muted">
                     {p.method === "us_bank_account" ? <Landmark className="size-4" strokeWidth={1.75} /> : <CreditCard className="size-4" strokeWidth={1.75} />}
                   </span>
-                  <span>
-                    <span className="block font-medium">{p.method === "us_bank_account" ? "Bank payment" : "Card payment"}</span>
+                  <span className="min-w-0 flex-1 space-y-0.5">
+                    <span className="flex flex-wrap items-center gap-2">
+                      <span className="font-medium">{p.method === "us_bank_account" ? "Bank payment" : "Card payment"}</span>
+                      <StatusBadge status={p.status} label={PAYMENT_STATUS[p.status]} />
+                      {p.disputeStatus && DISPUTE_WORDS[p.disputeStatus] && <StatusBadge status={p.disputeStatus} label={DISPUTE_WORDS[p.disputeStatus]} />}
+                    </span>
                     <span className="block text-xs text-ink-muted">{formatMoment(p.createdAt)}</span>
+                    {p.failureMessage && <span className="block text-ink-muted">{p.failureMessage}</span>}
                   </span>
-                  <StatusBadge status={p.status} label={PAYMENT_STATUS[p.status]} />
-                  {p.disputeStatus && DISPUTE_WORDS[p.disputeStatus] && <StatusBadge status={p.disputeStatus} label={DISPUTE_WORDS[p.disputeStatus]} />}
-                  {p.failureMessage && <span className="text-ink-muted">{p.failureMessage}</span>}
-                  <Money cents={p.amountCents} className="ml-auto" />
+                  <Money cents={p.amountCents} className="shrink-0" />
                 </li>
               ))}
             </ul>
@@ -233,15 +242,15 @@ export default async function Page({ params }: PageProps<"/account/policies/[id]
           ) : (
             <ul className="divide-y divide-line rounded-md border border-line bg-surface text-sm">
               {documents.map((d) => (
-                <li key={d.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
-                  <span className="flex size-8 items-center justify-center rounded-md bg-paper text-ink-muted">
+                <li key={d.id} className="flex items-center gap-3 px-4 py-3">
+                  <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-paper text-ink-muted">
                     <FileText className="size-4" strokeWidth={1.75} />
                   </span>
-                  <span>
+                  <span className="min-w-0 flex-1">
                     <span className="block font-medium">{DOCUMENT_KIND[d.kind]}</span>
                     <span className="block text-xs text-ink-muted">{formatMoment(d.createdAt)}</span>
                   </span>
-                  <a href={`/api/documents/${d.id}`} target="_blank" rel="noreferrer" className="ml-auto inline-flex items-center gap-1.5 font-medium text-brand hover:underline">
+                  <a href={`/api/documents/${d.id}`} target="_blank" rel="noreferrer" className="inline-flex shrink-0 items-center gap-1.5 font-medium text-brand hover:underline">
                     <Download className="size-4" strokeWidth={1.75} />
                     Download PDF
                   </a>

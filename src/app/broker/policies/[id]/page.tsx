@@ -120,7 +120,7 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
         </nav>
 
         <section className="overflow-hidden rounded-md border border-line bg-surface">
-          <div className="flex flex-wrap items-start justify-between gap-8 p-6">
+          <div className="flex flex-wrap items-start justify-between gap-6 p-4 sm:gap-8 sm:p-6">
             <div className="min-w-0 space-y-2">
               <div className="flex flex-wrap items-center gap-3">
                 <h1 className="text-display">{customer.legalName}</h1>
@@ -158,7 +158,7 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
                 )}
               </p>
             </div>
-            <dl className="flex gap-10">
+            <dl className="flex flex-wrap gap-x-10 gap-y-3">
               <div className="space-y-1">
                 <dt className={cn("text-label", balance.className)}>{balance.label}</dt>
                 <dd>
@@ -174,7 +174,7 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
             </dl>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 border-t border-line bg-paper/50 px-6 py-3">
+          <div className="flex flex-wrap items-center gap-2 border-t border-line bg-paper/50 px-4 py-3 sm:px-6">
             {!cancelled && !liveCyber && (
               <MoneyDialog
                 key={add?.id ?? "add"}
@@ -530,7 +530,7 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
                     <Money cents={p.amountCents} />
                   </TableCell>
                   <TableCell className="text-ink-muted">{formatMoment(p.createdAt)}</TableCell>
-                  <TableCell className="max-w-xs whitespace-normal text-ink-muted">
+                  <TableCell className="max-w-xs min-w-48 whitespace-normal text-ink-muted">
                     {/* a pending bank debit: Stripe has said nothing yet, so its cancel (and a refusal) sits here */}
                     {p.status === "pending" && p.method === "us_bank_account" ? (
                       <CancelPendingPaymentButton paymentId={p.id} />
@@ -576,7 +576,7 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
                     <Money cents={r.amountCents} />
                   </TableCell>
                   <TableCell className="text-ink-muted">{formatMoment(r.createdAt)}</TableCell>
-                  <TableCell className="max-w-xs whitespace-normal text-ink-muted">
+                  <TableCell className="max-w-xs min-w-48 whitespace-normal text-ink-muted">
                     {r.canRetry && r.failureReason
                       ? `No answer: ${r.failureReason}`
                       : r.status === "failed"
@@ -695,7 +695,7 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
                     <TableCell className="text-ink-muted">{formatMoment(d.createdAt)}</TableCell>
                     <TableCell>{d.email?.toEmail ?? "Not emailed"}</TableCell>
                     <TableCell>{d.email && <StatusBadge status={d.email.status} />}</TableCell>
-                    <TableCell className="max-w-xs whitespace-normal text-ink-muted">
+                    <TableCell className="max-w-xs min-w-48 whitespace-normal text-ink-muted">
                       {d.email?.status === "failed" ? d.email.error : <span className="font-mono text-xs">{d.email?.mailtrapMessageId}</span>}
                     </TableCell>
                     <TableCell>{d.email?.status === "failed" && <ActionButton action={resendEmail.bind(null, d.email.id)} label="Resend" pendingLabel="Sending…" size="sm" />}</TableCell>

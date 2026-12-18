@@ -99,7 +99,7 @@ export default async function Page({ searchParams }: PageProps<"/broker/integrat
                 <TableCell className="max-w-56 truncate font-mono text-xs text-ink-muted" title={e.externalId}>
                   {e.externalId}
                 </TableCell>
-                <TableCell className="space-y-1 whitespace-normal">
+                <TableCell className="min-w-56 space-y-1 whitespace-normal">
                   {e.outcome && <StatusBadge status={e.outcome} label={words(e.outcome)} />}
                   {e.deliveryCount > 1 && (
                     <div className="text-xs whitespace-nowrap text-ink-muted">
