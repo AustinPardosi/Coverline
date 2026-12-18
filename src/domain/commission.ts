@@ -1,7 +1,7 @@
 import { proRata } from "./money";
 import type { Cents } from "./types";
 
-/** The broker's commission: one rate for the whole book, like RATING_V1. 1500 basis points = 15%. */
+/** The broker's commission: one rate for the whole book, like RATING. 1500 basis points = 15%. */
 export const COMMISSION_RATE = { bps: 1500, label: "15%" } as const;
 
 /**

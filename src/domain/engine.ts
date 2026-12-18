@@ -3,7 +3,7 @@
 import { daysBetween, formatDay, termEnd } from "./dates";
 import { InvalidCoverageError, InvalidDateError, PendingPaymentError, PolicyNotActiveError, PolicyNotCancelledError, SameDateError } from "./errors";
 import { proRata } from "./money";
-import { GL_LIMITS, type GlLimit, RATING_V1, RATING_VERSION, SHORT_RATE } from "./rating";
+import { GL_LIMITS, glLimitOf, type GlLimit, rate, RATING, RATING_VERSION, SHORT_RATE } from "./rating";
 import type { CancellationBasis, CancellationRule, Coverage, CoverageCode, Cents, IsoDate, LedgerEntry, NewCoverage, Payment, Plan, PlannedEntry, PolicyState, Refund, StatementRow } from "./types";
 
 const sum = (entries: { amountCents: Cents }[]) => entries.reduce((total, e) => total + e.amountCents, 0);
@@ -16,7 +16,7 @@ function refundable(balanceCents: Cents, refunds: Pick<Refund, "amountCents" | "
   return Math.max(0, -balanceCents - pending);
 }
 
-function newCoverage(code: CoverageCode, annualPremiumCents: Cents, effectiveDate: IsoDate, endDate: IsoDate, limitLabel: string = RATING_V1[code].limitLabel): NewCoverage {
+function newCoverage(code: CoverageCode, annualPremiumCents: Cents, effectiveDate: IsoDate, endDate: IsoDate, limitLabel: string = RATING[code].limitLabel): NewCoverage {
   return {
     ref: `new:${code}`,
     code,
@@ -63,7 +63,7 @@ function charge(coverage: NewCoverage, termDays: number, withLimit = false): Pla
     effectiveDate: from,
     coverageRef: coverage.ref,
     calc: { annualPremiumCents, coveredDays, termDays, from, to },
-    description: `${RATING_V1[code].name} premium, ${withLimit ? `${coverage.limitLabel}, ` : ""}${formatDay(from)} to ${formatDay(to)} (${coveredDays} days)`,
+    description: `${RATING[code].name} premium, ${withLimit ? `${coverage.limitLabel}, ` : ""}${formatDay(from)} to ${formatDay(to)} (${coveredDays} days)`,
   };
 }
 
@@ -80,11 +80,12 @@ function reversalOf(old: ReturnType<typeof chargeOf>, coverageId: string): Plann
   };
 }
 
-export function planIssue(input: { termStart: IsoDate; includeCyber: boolean }): Plan & { termEnd: IsoDate; termDays: number } {
+/** T1: each coverage rated on the insured's annual revenue (RATING_V2) and charged for the whole term. */
+export function planIssue(input: { termStart: IsoDate; includeCyber: boolean; annualRevenueCents: Cents }): Plan & { termEnd: IsoDate; termDays: number } {
   const end = termEnd(input.termStart);
   const termDays = daysBetween(input.termStart, end);
   const codes: CoverageCode[] = input.includeCyber ? ["GL", "CYBER"] : ["GL"];
-  const newCoverages = codes.map((code) => newCoverage(code, RATING_V1[code].annualCents, input.termStart, end));
+  const newCoverages = codes.map((code) => newCoverage(code, rate(code, input.annualRevenueCents).annualCents, input.termStart, end));
   const entries = newCoverages.map((c) => charge(c, termDays));
   return { entries, newCoverages, supersedeCoverageIds: [], netCents: sum(entries), termEnd: end, termDays };
 }
@@ -93,13 +94,13 @@ export function planAddCoverage(s: PolicyState, input: { code: CoverageCode; eff
   requireActive(s);
   const endsOn = s.coverages.filter((c) => c.code === input.code).map((c) => c.endDate).sort().at(-1); // its last stretch's end
   if (endsOn) {
-    const { name } = RATING_V1[input.code];
+    const { name } = RATING[input.code];
     throw new InvalidCoverageError(
       endsOn < s.policy.termEnd ? `${name} was removed from ${formatDay(endsOn)}; adding it back in the same term is not supported.` : `${name} is already on this policy.`,
     );
   }
   requireInTerm(s, input.effectiveDate);
-  const coverage = newCoverage(input.code, RATING_V1[input.code].annualCents, input.effectiveDate, s.policy.termEnd);
+  const coverage = newCoverage(input.code, rate(input.code, s.policy.annualRevenueCents).annualCents, input.effectiveDate, s.policy.termEnd);
   const entries = [charge(coverage, s.policy.termDays)];
   return { entries, newCoverages: [coverage], supersedeCoverageIds: [], netCents: sum(entries) };
 }
@@ -143,7 +144,7 @@ export function planLimitChange(s: PolicyState, input: { limit: GlLimit; effecti
   if (coverage.limitLabel === option.limitLabel) throw new InvalidCoverageError(`General Liability already has ${option.limitLabel} on ${formatDay(at)}.`);
 
   const before = coverage.effectiveDate < at ? [endingOn(coverage, at)] : [];
-  const newCoverages = [...before, newCoverage("GL", option.annualCents, at, coverage.endDate, option.limitLabel)].map((c) => ({ ...c, ref: `new:GL:${c.effectiveDate}` })); // two GL rows: refs must differ
+  const newCoverages = [...before, newCoverage("GL", rate("GL", s.policy.annualRevenueCents, input.limit).annualCents, at, coverage.endDate, option.limitLabel)].map((c) => ({ ...c, ref: `new:GL:${c.effectiveDate}` })); // two GL rows: refs must differ
   const entries = [reversalOf(chargeOf(s, coverage), coverage.id), ...newCoverages.map((c) => charge(c, s.policy.termDays, true))];
   return { entries, newCoverages, supersedeCoverageIds: [coverage.id], netCents: sum(entries) };
 }
@@ -156,7 +157,7 @@ export function planLimitChange(s: PolicyState, input: { limit: GlLimit; effecti
 export function planRemoveCoverage(s: PolicyState, input: { code: CoverageCode; effectiveDate: IsoDate }): Plan {
   requireActive(s);
   if (input.code === "GL") throw new InvalidCoverageError("General Liability is the policy's base coverage: cancel the policy instead.");
-  const { name } = RATING_V1[input.code];
+  const { name } = RATING[input.code];
   const coverage = s.coverages.find((c) => c.code === input.code);
   if (!coverage) throw new InvalidCoverageError(`${name} is not on this policy.`);
   requireInTerm(s, input.effectiveDate);
@@ -167,12 +168,9 @@ export function planRemoveCoverage(s: PolicyState, input: { code: CoverageCode; 
   return { entries, newCoverages: kept, supersedeCoverageIds: [coverage.id], netCents: sum(entries) };
 }
 
-/** What a coverage costs a year at today's rates, for the limits it has. */
-function annualToday(coverage: Coverage): Cents {
-  if (coverage.code !== "GL") return RATING_V1[coverage.code].annualCents;
-  const option = Object.values(GL_LIMITS).find((o) => o.limitLabel === coverage.limitLabel);
-  if (!option) throw new Error(`No rate for General Liability with ${coverage.limitLabel}`);
-  return option.annualCents;
+/** What a coverage costs a year at today's rates, on the policy's revenue and for the limits it has. */
+function annualToday(coverage: Coverage, revenueCents: Cents): Cents {
+  return rate(coverage.code, revenueCents, glLimitOf(coverage.limitLabel)).annualCents;
 }
 
 /**
@@ -189,8 +187,8 @@ export function planRenewal(s: PolicyState): Plan & { termStart: IsoDate; termEn
   const newCoverages = s.coverages
     .filter((c) => c.endDate === s.policy.termEnd)
     .sort((a, b) => order.indexOf(a.code) - order.indexOf(b.code))
-    .map((c) => newCoverage(c.code, annualToday(c), start, end, c.limitLabel));
-  const entries = newCoverages.map((c) => charge(c, termDays, c.limitLabel !== RATING_V1[c.code].limitLabel));
+    .map((c) => newCoverage(c.code, annualToday(c, s.policy.annualRevenueCents), start, end, c.limitLabel));
+  const entries = newCoverages.map((c) => charge(c, termDays, c.limitLabel !== RATING[c.code].limitLabel));
   return { entries, newCoverages, supersedeCoverageIds: [], netCents: sum(entries), termStart: start, termEnd: end, termDays };
 }
 
@@ -221,7 +219,7 @@ export function planCancellation(s: PolicyState, input: { cancelDate: IsoDate; b
       effectiveDate: input.cancelDate,
       coverageRef: coverage.id,
       calc: { annualPremiumCents, coveredDays, termDays, from, to, chargedCents, ...(rule && { rule }) },
-      description: `${RATING_V1[code].name} return premium, ${formatDay(unusedFrom)} to ${formatDay(endDate)} (${daysBetween(unusedFrom, endDate)} unused days)${ruleNote}`,
+      description: `${RATING[code].name} return premium, ${formatDay(unusedFrom)} to ${formatDay(endDate)} (${daysBetween(unusedFrom, endDate)} unused days)${ruleNote}`,
     };
   }).filter((e) => e.amountCents !== 0); // nothing to return: no line (the ledger refuses a zero amount)
 

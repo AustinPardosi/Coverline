@@ -5,6 +5,7 @@ import { buildStatement, payableNowCents, planAddCoverage, planCancellation, pla
 import { earnedPremium } from "../earned";
 import { InvalidCoverageError, InvalidDateError, PendingPaymentError, PolicyNotActiveError, PolicyNotCancelledError, SameDateError } from "../errors";
 import { proRata } from "../money";
+import { DEMO_REVENUE_CENTS } from "../rating";
 import type { Cents, CoverageCode, PaymentStatus, Plan, PolicyState, RefundStatus } from "../types";
 
 /** An in-memory policy that posts plans the way the services will: test scaffolding, not engine code. */
@@ -13,9 +14,9 @@ class Book {
   private seq = { line: 0, coverage: 0, payment: 0, refund: 0 };
 
   constructor(termStart = "2027-01-01", includeCyber = false) {
-    const plan = planIssue({ termStart, includeCyber });
+    const plan = planIssue({ termStart, includeCyber, annualRevenueCents: DEMO_REVENUE_CENTS });
     this.state = {
-      policy: { id: "policy-1", status: "active", termStart, termEnd: plan.termEnd, termDays: plan.termDays },
+      policy: { id: "policy-1", status: "active", termStart, termEnd: plan.termEnd, termDays: plan.termDays, annualRevenueCents: DEMO_REVENUE_CENTS },
       coverages: [],
       entries: [],
       payments: [],
@@ -78,7 +79,7 @@ function scenario() {
 
 describe("planIssue (T1)", () => {
   it("charges GL for the full term: exactly the annual premium", () => {
-    const plan = planIssue({ termStart: "2027-01-01", includeCyber: false });
+    const plan = planIssue({ termStart: "2027-01-01", includeCyber: false, annualRevenueCents: DEMO_REVENUE_CENTS });
 
     expect(plan).toMatchObject({ termEnd: "2028-01-01", termDays: 365, netCents: 365000, supersedeCoverageIds: [] });
     expect(plan.newCoverages).toEqual([
@@ -87,7 +88,7 @@ describe("planIssue (T1)", () => {
         code: "GL",
         limitLabel: "$1M per occurrence, $2M aggregate",
         annualPremiumCents: 365000,
-        ratingVersion: "RATING_V1",
+        ratingVersion: "RATING_V2",
         effectiveDate: "2027-01-01",
         endDate: "2028-01-01",
       },
@@ -105,7 +106,7 @@ describe("planIssue (T1)", () => {
   });
 
   it("adds Cyber from day one when asked", () => {
-    const plan = planIssue({ termStart: "2027-01-01", includeCyber: true });
+    const plan = planIssue({ termStart: "2027-01-01", includeCyber: true, annualRevenueCents: DEMO_REVENUE_CENTS });
     expect(plan.entries.map((e) => [e.coverageRef, e.amountCents])).toEqual([
       ["new:GL", 365000],
       ["new:CYBER", 182500],
@@ -115,7 +116,7 @@ describe("planIssue (T1)", () => {
   });
 
   it("a leap term has 366 days and still charges exactly the annual premium", () => {
-    const plan = planIssue({ termStart: "2028-01-01", includeCyber: false });
+    const plan = planIssue({ termStart: "2028-01-01", includeCyber: false, annualRevenueCents: DEMO_REVENUE_CENTS });
     expect(plan).toMatchObject({ termEnd: "2029-01-01", termDays: 366, netCents: 365000 });
   });
 });

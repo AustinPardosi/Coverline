@@ -72,7 +72,7 @@ export interface Refund {
 }
 
 export interface PolicyState {
-  policy: { id: string; status: "active" | "cancelled"; termStart: IsoDate; termEnd: IsoDate; termDays: number };
+  policy: { id: string; status: "active" | "cancelled"; termStart: IsoDate; termEnd: IsoDate; termDays: number; annualRevenueCents: Cents }; // revenue: the rating exposure
   coverages: Coverage[]; // live ones only (not superseded)
   entries: LedgerEntry[]; // every line, in posting order
   payments: Payment[];
