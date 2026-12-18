@@ -158,23 +158,24 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
                 )}
               </p>
             </div>
-            <dl className="flex flex-wrap gap-x-10 gap-y-3">
+            <dl className="grid w-full grid-cols-2 gap-4 sm:flex sm:w-auto sm:gap-10">
               <div className="space-y-1">
                 <dt className={cn("text-label", balance.className)}>{balance.label}</dt>
                 <dd>
-                  <Money cents={Math.abs(ws.balanceCents)} className={cn("text-amount", balance.className)} />
+                  <Money cents={Math.abs(ws.balanceCents)} className={cn("text-2xl sm:text-amount", balance.className)} />
                 </dd>
               </div>
               <div className="space-y-1">
                 <dt className="text-label text-ink-muted">{cancelled ? "Earned premium" : "Policy premium"}</dt>
                 <dd>
-                  <Money cents={ws.premiumCents} className="text-amount" />
+                  <Money cents={ws.premiumCents} className="text-2xl sm:text-amount" />
                 </dd>
               </div>
             </dl>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 border-t border-line bg-paper/50 px-4 py-3 sm:px-6">
+          {/* On a phone every button grows, so each wrapped row fills the width; the right-hand group joins the flow (contents). */}
+          <div className="flex flex-wrap items-center gap-2 border-t border-line bg-paper/50 px-4 py-3 max-sm:*:grow max-sm:[&>div>*]:grow max-sm:[&>form>button]:w-full max-sm:[&>span>button]:w-full sm:px-6">
             {!cancelled && !liveCyber && (
               <MoneyDialog
                 key={add?.id ?? "add"}
@@ -365,7 +366,7 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
                 </Field>
               </MoneyDialog>
             )}
-            <div className="ml-auto flex flex-wrap gap-2">
+            <div className="ml-auto flex flex-wrap gap-2 max-sm:contents">
               {/* Keyed by the suggestion too: the redirect to ?suggestion= remounts it, closed, behind the pre-filled dialog. */}
               {aiOn && <EmailToAction key={suggestion?.id ?? fromRequest?.id ?? "note"} policyId={policy.id} request={fromRequest} />}
               {!cancelled && (

@@ -29,19 +29,20 @@ export default async function Page({ searchParams }: PageProps<"/broker">) {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      <div className="relative flex flex-wrap items-end justify-between gap-4">
         <div className="space-y-1">
           <h1 className="text-display">Policies</h1>
           <p className="text-sm text-ink-muted">Every Startup Liability policy you administer, with its balance and last activity.</p>
         </div>
-        <div className="flex gap-2">
-          <details className="group relative">
+        <div className="flex gap-2 sm:ml-auto">
+          <details className="group sm:relative">
             <summary className={cn(buttonVariants({ variant: "outline" }), "cursor-pointer list-none [&::-webkit-details-marker]:hidden")}>
               <FlaskConical />
               Demo scenarios
               <ChevronDown className="transition-transform group-open:rotate-180" />
             </summary>
-            <div className="absolute right-0 z-20 mt-2 w-[28rem] space-y-1 rounded-md border border-line bg-surface p-2 shadow-lg">
+            {/* On a phone the menu spans the header row (the nearest positioned box); from sm it hangs from the button's right edge. */}
+            <div className="absolute inset-x-0 z-20 mt-2 space-y-1 rounded-md border border-line bg-surface p-2 shadow-lg sm:right-0 sm:left-auto sm:w-[28rem]">
               <p className="px-2 pt-1 pb-2 text-xs text-ink-muted">
                 A fresh Acme Robotics policy in one of the spec&apos;s golden states, through the real actions and Stripe test cards. No email is sent. Takes
                 about 15 seconds.
