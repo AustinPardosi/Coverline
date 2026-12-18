@@ -448,7 +448,7 @@ Two external services, both in sandbox mode, carry the workflow end to end:
 | Card `4000 0000 0000 5126` | The charge succeeds. Its refund first reports `succeeded`, then `failed` a few minutes later, and Coverline posts a `refund_reversal` |
 | Pay by bank, "Succeeds" | Pending first, then settles by webhook about 15 s later |
 | Pay by bank, "Stays pending" | Stays pending until the broker cancels it |
-| Pay by bank, "Insufficient funds" | Fails by webhook with Stripe's reason, and nothing posts |
+| Pay by bank, "Insufficient funds" | Fails by webhook with Stripe's reason, and nothing posts. Stripe's sandbox sends the failure anywhere from 15 seconds to about 20 minutes later (both seen during the build); until then the payment shows as pending |
 
 </details>
 
