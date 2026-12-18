@@ -1,14 +1,14 @@
 // Service seam: real Postgres, fake Stripe. Expected numbers from the golden table (CLAUDE.md).
 import { DEMO_REVENUE_CENTS } from "@/domain/rating";
 import { hash } from "bcryptjs";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { InvalidDateError } from "@/domain/errors";
 import { DEMO_PASSWORD } from "@/lib/demo";
 import { db } from "@/server/db/client";
 import { users } from "@/server/db/schema";
 import { truncateAll } from "@/server/db/truncate";
 import { addCoverage, cancelPolicy, correctEffectiveDate, getPolicyWorkspace, issuePolicy } from "@/server/services/policyService";
-import { bookSpan, commissionReport, earnedPremiumReport, journalReport } from "@/server/services/reportService";
+import { asOfReport, bookSpan, commissionReport, earnedPremiumReport, journalReport } from "@/server/services/reportService";
 import { fakeStripe } from "@/server/test/fakeStripe";
 
 let brokerId: string;
@@ -58,6 +58,22 @@ describe("earned premium report", () => {
     expect(await bookSpan()).toBeNull();
     await issue("Acme Robotics Inc.", "owner@acme.test");
     expect(await bookSpan()).toEqual({ start: "2027-01-01", end: "2028-01-01" });
+  });
+
+  it("opens a report page inside the book, takes the date asked for, and turns a date that does not exist into its message", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] }); // only Date: the Postgres client keeps its real timers
+    vi.setSystemTime(new Date("2026-12-18T12:00:00Z")); // before the 2027 term starts
+    try {
+      await issue("Acme Robotics Inc.", "owner@acme.test");
+      const opened = await asOfReport(undefined, earnedPremiumReport);
+      expect(opened).toMatchObject({ today: "2026-12-18", picked: false, asOf: "2027-07-01", error: null }); // halfway through the term
+      expect(opened.report?.totals.earnedCents).toBe(181000); // GL 365000 x 181 / 365: the golden Jul 1 cancel keeps this
+      expect(await asOfReport("not-a-date", earnedPremiumReport)).toMatchObject({ picked: false, asOf: "2027-07-01" });
+      expect(await asOfReport("2027-04-01", earnedPremiumReport)).toMatchObject({ picked: true, asOf: "2027-04-01", error: null });
+      expect(await asOfReport("2027-02-30", journalReport)).toMatchObject({ asOf: "2027-02-30", report: null, error: "2027-02-30 does not exist." });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

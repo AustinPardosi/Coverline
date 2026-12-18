@@ -33,6 +33,7 @@ import { getAi } from "@/server/integrations/openrouter";
 import { getOpenSuggestion, type Suggestion } from "@/server/services/aiService";
 import { listPolicyChangeRequests } from "@/server/services/changeRequestService";
 import { listCertificates } from "@/server/services/certificateService";
+import { AWAITING_RESPONSE } from "@/server/services/paymentService";
 import { getPolicyWorkspace } from "@/server/services/policyService";
 import { statementAsRecorded } from "@/server/services/statementService";
 import { traceStatement } from "@/server/services/traceService";
@@ -533,7 +534,7 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
                     {/* a pending bank debit: Stripe has said nothing yet, so its cancel (and a refusal) sits here */}
                     {p.status === "pending" && p.method === "us_bank_account" ? (
                       <CancelPendingPaymentButton paymentId={p.id} />
-                    ) : p.disputeStatus === "needs_response" || p.disputeStatus === "warning_needs_response" ? (
+                    ) : AWAITING_RESPONSE.has(p.disputeStatus ?? "") ? (
                       <DisputeResponse paymentId={p.id} policyNumber={policy.policyNumber} />
                     ) : p.disputeStatus ? (
                       `Disputed as ${p.disputeReason}`

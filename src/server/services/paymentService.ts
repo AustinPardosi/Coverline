@@ -190,7 +190,7 @@ export async function cancelPendingPayment(paymentId: string, deps: { stripe: St
 }
 
 /** Stripe statuses that wait for the business to answer: a dispute, or an inquiry before it becomes one. */
-const AWAITING_RESPONSE = new Set(["needs_response", "warning_needs_response"]);
+export const AWAITING_RESPONSE = new Set(["needs_response", "warning_needs_response"]);
 
 /**
  * Broker: answer a dispute. Stripe sends the evidence to the card issuer (`submit: true`) and answers with the dispute

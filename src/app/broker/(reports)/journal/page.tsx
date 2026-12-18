@@ -5,12 +5,10 @@ import { AsOfForm, AsOfPresets } from "@/components/AsOfPicker";
 import { Money } from "@/components/Money";
 import { EmptyState, Section } from "@/components/Section";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { reportDates } from "@/domain/earned";
-import { InvalidDateError } from "@/domain/errors";
 import { ACCOUNTS } from "@/domain/journal";
 import { formatDate } from "@/lib/format";
 import { requireRole } from "@/server/auth/guards";
-import { bookSpan, journalReport } from "@/server/services/reportService";
+import { asOfReport, journalReport } from "@/server/services/reportService";
 
 export const metadata: Metadata = { title: "Journal · Coverline" };
 
@@ -25,18 +23,7 @@ const TIES_OUT: Record<keyof typeof ACCOUNTS, { text: string; href: string }> = 
 export default async function Page({ searchParams }: PageProps<"/broker/journal">) {
   await requireRole("broker");
   const { asOf: asked } = await searchParams;
-  const today = new Date().toISOString().slice(0, 10); // where the page opens from; the engine is always given its date
-  const opening = reportDates(today, await bookSpan());
-  const picked = typeof asked === "string" && /^\d{4}-\d{2}-\d{2}$/.test(asked);
-  const asOf = picked ? asked : opening.asOf;
-  let journal: Awaited<ReturnType<typeof journalReport>> | null = null;
-  let error: string | null = null;
-  try {
-    journal = await journalReport(asOf);
-  } catch (e) {
-    if (!(e instanceof InvalidDateError)) throw e;
-    error = e.message;
-  }
+  const { today, presets, picked, asOf, report: journal, error } = await asOfReport(asked, journalReport);
   const balanced = journal && journal.trialBalance.totals.debitCents === journal.trialBalance.totals.creditCents;
 
   return (
@@ -52,7 +39,7 @@ export default async function Page({ searchParams }: PageProps<"/broker/journal"
         <AsOfForm path="/broker/journal" asOf={asOf} today={today} />
       </div>
 
-      <AsOfPresets path="/broker/journal" asOf={asOf} today={today} presets={opening.presets} picked={picked} />
+      <AsOfPresets path="/broker/journal" asOf={asOf} today={today} presets={presets} picked={picked} />
 
       {error && (
         <p role="alert" className="rounded-md border border-status-failed/30 bg-status-failed/5 px-4 py-3 text-sm text-status-failed">

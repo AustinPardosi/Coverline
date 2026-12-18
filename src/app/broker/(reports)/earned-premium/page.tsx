@@ -6,12 +6,10 @@ import { Money } from "@/components/Money";
 import { EmptyState } from "@/components/Section";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { reportDates } from "@/domain/earned";
-import { InvalidDateError } from "@/domain/errors";
 import { RATING } from "@/domain/rating";
 import { formatDate, formatFormula, formatMoney } from "@/lib/format";
 import { requireRole } from "@/server/auth/guards";
-import { bookSpan, earnedPremiumReport } from "@/server/services/reportService";
+import { asOfReport, earnedPremiumReport } from "@/server/services/reportService";
 
 export const metadata: Metadata = { title: "Earned premium · Coverline" };
 
@@ -32,18 +30,7 @@ function EarnedBar({ earned, premium, className }: { earned: number; premium: nu
 export default async function Page({ searchParams }: PageProps<"/broker/earned-premium">) {
   await requireRole("broker");
   const { asOf: asked } = await searchParams;
-  const today = new Date().toISOString().slice(0, 10); // where the page opens from; the engine is always given its date
-  const opening = reportDates(today, await bookSpan());
-  const picked = typeof asked === "string" && /^\d{4}-\d{2}-\d{2}$/.test(asked);
-  const asOf = picked ? asked : opening.asOf;
-  let report: Awaited<ReturnType<typeof earnedPremiumReport>> | null = null;
-  let error: string | null = null;
-  try {
-    report = await earnedPremiumReport(asOf);
-  } catch (e) {
-    if (!(e instanceof InvalidDateError)) throw e;
-    error = e.message;
-  }
+  const { today, presets, picked, asOf, report, error } = await asOfReport(asked, earnedPremiumReport);
 
   return (
     <div className="space-y-6">
@@ -57,7 +44,7 @@ export default async function Page({ searchParams }: PageProps<"/broker/earned-p
         <AsOfForm path="/broker/earned-premium" asOf={asOf} today={today} />
       </div>
 
-      <AsOfPresets path="/broker/earned-premium" asOf={asOf} today={today} presets={opening.presets} picked={picked} />
+      <AsOfPresets path="/broker/earned-premium" asOf={asOf} today={today} presets={presets} picked={picked} />
 
       {error && (
         <p role="alert" className="rounded-md border border-status-failed/30 bg-status-failed/5 px-4 py-3 text-sm text-status-failed">

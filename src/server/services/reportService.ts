@@ -1,7 +1,8 @@
 import { and, asc, eq, inArray, max, min, sql } from "drizzle-orm";
 import { COMMISSION_RATE, commissionCents } from "@/domain/commission";
 import { daysBetween } from "@/domain/dates";
-import { earnedPremium } from "@/domain/earned";
+import { earnedPremium, reportDates } from "@/domain/earned";
+import { InvalidDateError } from "@/domain/errors";
 import { earning, posting, trialBalance } from "@/domain/journal";
 import type { IsoDate } from "@/domain/types";
 import { formatDate } from "@/lib/format";
@@ -13,6 +14,23 @@ import { loadState, PREMIUM_TYPES } from "./policyService";
 export async function bookSpan(): Promise<{ start: IsoDate; end: IsoDate } | null> {
   const [span] = await db.select({ start: min(policies.termStartDate), end: max(policies.termEndDate) }).from(policies);
   return span.start && span.end ? { start: span.start, end: span.end } : null;
+}
+
+/**
+ * A report page's date and data: the date asked for in the URL, else where the book opens (reportDates). A date that
+ * does not exist comes back as its error message, not a crash.
+ */
+export async function asOfReport<T>(asked: string | string[] | undefined, load: (asOf: IsoDate) => Promise<T>) {
+  const today = new Date().toISOString().slice(0, 10); // where the page opens from; the engine is always given its date
+  const { asOf: opensOn, presets } = reportDates(today, await bookSpan());
+  const picked = typeof asked === "string" && /^\d{4}-\d{2}-\d{2}$/.test(asked);
+  const asOf = picked ? asked : opensOn;
+  try {
+    return { today, presets, picked, asOf, report: await load(asOf), error: null };
+  } catch (e) {
+    if (!(e instanceof InvalidDateError)) throw e;
+    return { today, presets, picked, asOf, report: null, error: e.message };
+  }
 }
 
 /** Every policy with its customer and its state, oldest policy first. */

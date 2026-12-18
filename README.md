@@ -578,9 +578,10 @@ npm run typecheck && npm run lint
 | 12-month terms only; the end date is derived, never entered | `annual × covered days ÷ term days` only holds for a 12-month term | Short and long terms rated as `annual × days ÷ 365`, with the term length stored on the policy |
 | Only the Cyber add-on's effective date can be corrected | General Liability always starts on the term start, so moving it means a different term | Correcting the term itself: cancel flat and reissue, linked as one change |
 | Only reinstatement after cancellation, at any time and without a lapse; no cancelling while a payment is pending, no reinstating while a refund is | Each would need a rule for money that is already moving | A reinstatement window and reinstatement with a lapse in coverage, and a cancellation that waits for, or cancels, the pending payment |
+| A card dispute is answered with one text box; one dispute per payment | Stripe decides the dispute; the ledger only follows the money it moved | Upload the declarations and the emailed notices to Stripe as evidence files. ACH returns post the same way, as a line that makes the payment due again |
 | New business always makes a new customer; only a renewal gives a customer a second policy | The policyholder login is the customer's email | Issuing new business to an existing customer, which also makes the customer-level account above useful |
 
-**Out of scope:** claims, underwriting, and ACH returns or disputes after a payment succeeded. Commissions exist only as a report at a flat 15%: there are no producer splits or commission payouts.
+**Out of scope:** claims, underwriting, and ACH returns (a bank payment taken back after it succeeded). Commissions exist only as a report at a flat 15%: there are no producer splits or commission payouts.
 
 ---
 
