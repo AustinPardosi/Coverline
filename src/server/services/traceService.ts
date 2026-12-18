@@ -101,6 +101,20 @@ export function traceStatement(ws: PolicyWorkspace, audience: Audience): Trace[]
         title = broker ? "Refund" : "Refund to you";
         sentence = broker ? `${refund.displayId} sends ${money} back to the ${how(refundedPayment)} used for ${refund.paymentDisplayId}.` : `${money} sent back to your ${how(refundedPayment)}.`;
         break;
+      case "dispute":
+        if (!payment) break;
+        title = broker ? "Payment disputed" : "Payment taken back by your bank";
+        sentence = broker
+          ? `The cardholder disputed ${payment.displayId} as ${payment.disputeReason}, so the card issuer took the ${money} back and it is due again.`
+          : `Your bank took back your ${money} ${how(payment)} payment after a dispute, so it is due again.`;
+        break;
+      case "dispute_reversal":
+        if (!payment) break;
+        title = broker ? "Dispute won" : "Dispute closed";
+        sentence = broker
+          ? `The card issuer decided the dispute on ${payment.displayId} for us and returned the ${money}, so the payment counts again.`
+          : `The dispute on your ${money} ${how(payment)} payment was closed and the money came back, so that payment counts again.`;
+        break;
       case "refund_reversal":
         if (!refund || !refundedPayment) break;
         title = broker ? "Refund failed" : "Refund did not go through";
@@ -119,7 +133,7 @@ export function traceStatement(ws: PolicyWorkspace, audience: Audience): Trace[]
           { label: "By", value: txn?.actorName },
           { label: "Reason", value: txn?.reason },
           { label: "Linked lines", value: linked().join(" · ") },
-          { label: "Stripe", value: payment?.stripePaymentIntentId ?? refund?.stripeRefundId },
+          { label: "Stripe", value: line.type.startsWith("dispute") ? payment?.stripeDisputeId : (payment?.stripePaymentIntentId ?? refund?.stripeRefundId) },
           { label: "Mailtrap", value: txn && mailtrapIds.get(txn.id) },
         ]
       : [
@@ -164,7 +178,12 @@ export function traceStatement(ws: PolicyWorkspace, audience: Audience): Trace[]
         const paid = ws.statement.find((l) => l.type === "payment" && l.paymentId === refund.paymentId);
         if (paid) parts.push(`Refunds ${paid.displayId} (${refund.paymentDisplayId})`);
       }
+      if (line.type === "dispute" && payment) {
+        const paid = ws.statement.find((l) => l.type === "payment" && l.paymentId === payment.id);
+        if (paid) parts.push(`Takes back ${paid.displayId} (${payment.displayId})`);
+      }
       if (line.type === "payment") {
+        for (const l of ws.statement) if (l.type === "dispute" && l.paymentId === line.paymentId) parts.push(`Disputed by ${l.displayId}`);
         for (const l of ws.statement) {
           const r = l.type === "refund" && l.refundId ? refunds.get(l.refundId) : undefined;
           if (r?.paymentId === line.paymentId) parts.push(`Refunded by ${l.displayId} (${r.displayId})`);

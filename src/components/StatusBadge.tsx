@@ -16,6 +16,13 @@ const TONE: Record<string, Tone> = {
   sent: "pending",
   failed: "failed",
   error: "failed",
+  // card disputes (Stripe's statuses)
+  needs_response: "failed",
+  warning_needs_response: "failed",
+  lost: "failed",
+  under_review: "pending",
+  warning_under_review: "pending",
+  won: "paid",
 };
 
 // Pending gets a hollow dot so it never reads as done; neutral (cancelled, replaced, ignored) has no dot.

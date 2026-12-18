@@ -74,6 +74,27 @@ export function formatRating(r: ReturnType<typeof rate>): string {
   return r.ratedCents < r.minimumCents ? `${rated}, minimum ${formatMoney(r.minimumCents)} applies` : rated;
 }
 
+/** Stripe's dispute status in the broker's words; an inquiry is the issuer asking before it becomes a dispute. */
+export const DISPUTE_LABEL: Record<string, string> = {
+  warning_needs_response: "Inquiry, needs response",
+  warning_under_review: "Inquiry under review",
+  warning_closed: "Inquiry closed",
+  needs_response: "Disputed, needs response",
+  under_review: "Dispute under review",
+  won: "Dispute won",
+  lost: "Dispute lost",
+};
+
+/** The same for the policyholder, in plain words; nothing for an inquiry that closed. */
+export const DISPUTE_WORDS: Record<string, string> = {
+  warning_needs_response: "Questioned by your bank",
+  warning_under_review: "Questioned by your bank",
+  needs_response: "Disputed with your bank",
+  under_review: "Disputed with your bank",
+  won: "Dispute closed, paid",
+  lost: "Taken back by your bank",
+};
+
 /** A Stripe test-mode object in the dashboard. Stripe redirects /test/... to the signed-in sandbox (checked 2026-12-18). */
 export function stripeDashboardUrl(id: string): string {
   const kind = id.startsWith("cus_") ? "customers" : id.startsWith("re_") ? "refunds" : "payments";

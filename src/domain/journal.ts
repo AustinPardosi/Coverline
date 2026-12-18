@@ -6,7 +6,7 @@ import type { Cents, LedgerType } from "./types";
 export type Account = "cash" | "receivable" | "unearned" | "earned";
 
 export const ACCOUNTS: Record<Account, { name: string; note: string }> = {
-  cash: { name: "Cash at Stripe", note: "Succeeded payments, less refunds" },
+  cash: { name: "Cash at Stripe", note: "Succeeded payments, less refunds and disputes" },
   receivable: { name: "Premium receivable", note: "What customers owe; a credit side is what we owe them" },
   unearned: { name: "Unearned premium", note: "Premium for cover still to give" },
   earned: { name: "Earned premium", note: "Premium for cover already given" },
@@ -18,7 +18,7 @@ export interface Posting {
   amountCents: Cents; // always positive
 }
 
-const MONEY = new Set<LedgerType>(["payment", "refund", "refund_reversal"]);
+const MONEY = new Set<LedgerType>(["payment", "refund", "refund_reversal", "dispute", "dispute_reversal"]);
 
 /**
  * One ledger line as one journal entry. A positive line (the customer owes more) debits premium receivable, a negative

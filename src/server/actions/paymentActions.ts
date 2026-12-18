@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireRole } from "@/server/auth/guards";
 import { getStripe } from "@/server/integrations/stripe";
-import { cancelPendingPayment as cancelInStripe, startBankPayment, startCardPayment } from "@/server/services/paymentService";
+import { acceptDispute as acceptInStripe, cancelPendingPayment as cancelInStripe, startBankPayment, startCardPayment, submitDisputeEvidence as submitInStripe } from "@/server/services/paymentService";
 import { toFailure, type ActionResult } from "./result";
 
 const notFound = { ok: false as const, error: { code: "NotFoundError", message: "Policy not found." } };
@@ -52,6 +52,37 @@ export async function cancelPendingPayment(paymentId: string): Promise<ActionRes
   if (!z.uuid().safeParse(paymentId).success) return { ok: false, error: { code: "NotFoundError", message: "Pending payment not found." } };
   try {
     const { policyId } = await cancelInStripe(paymentId, { stripe: getStripe() });
+    revalidatePath(`/broker/policies/${policyId}`);
+    return { ok: true, data: null };
+  } catch (error) {
+    return toFailure(error);
+  }
+}
+
+const disputeNotFound = { ok: false as const, error: { code: "NotFoundError", message: "Dispute waiting for a response not found." } };
+const Evidence = z.object({ text: z.string().trim().min(1, "Write the evidence for the card issuer.").max(20000, "Keep the evidence under 20,000 characters.") });
+
+/** Broker: send evidence to the card issuer through Stripe. The outcome arrives later by webhook. */
+export async function submitDisputeEvidence(paymentId: string, _prev: ActionResult<null> | null, formData: FormData): Promise<ActionResult<null>> {
+  await requireRole("broker");
+  if (!z.uuid().safeParse(paymentId).success) return disputeNotFound;
+  const input = Evidence.safeParse({ text: formData.get("text") });
+  if (!input.success) return { ok: false, error: { code: "invalid_input", message: input.error.issues[0].message } };
+  try {
+    const { policyId } = await submitInStripe(paymentId, input.data, { stripe: getStripe() });
+    revalidatePath(`/broker/policies/${policyId}`);
+    return { ok: true, data: null };
+  } catch (error) {
+    return toFailure(error);
+  }
+}
+
+/** Broker: accept the dispute; Stripe closes it as lost and the amount stays due. */
+export async function acceptDispute(paymentId: string): Promise<ActionResult<null>> {
+  await requireRole("broker");
+  if (!z.uuid().safeParse(paymentId).success) return disputeNotFound;
+  try {
+    const { policyId } = await acceptInStripe(paymentId, { stripe: getStripe() });
     revalidatePath(`/broker/policies/${policyId}`);
     return { ok: true, data: null };
   } catch (error) {

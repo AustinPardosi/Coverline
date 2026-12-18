@@ -1,10 +1,10 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import type Stripe from "stripe";
 import { payableNowCents } from "@/domain/engine";
 import { NotFoundError, NothingToPayError, StripeRefusedError, StripeUnavailableError } from "@/domain/errors";
 import { db } from "@/server/db/client";
 import { ledgerEntries, payments, policies } from "@/server/db/schema";
-import { idempotencyKey, stripeRefused, type StripeCheckoutSession, type StripeGateway, type StripePaymentIntent } from "@/server/integrations/stripe";
+import { idempotencyKey, stripeRefused, type StripeCheckoutSession, type StripeDispute, type StripeGateway, type StripePaymentIntent } from "@/server/integrations/stripe";
 import { ensureStripeCustomer } from "./customerService";
 import { logOutbound } from "./eventService";
 import { isUuid } from "@/lib/utils";
@@ -110,21 +110,38 @@ export async function startBankPayment(
  * server with Stripe's test card `pm_card_visa`. It succeeds at once, so the payment line posts here,
  * through the webhook's own function; the webhook that follows finds it `already_applied`.
  */
-export async function payByTestCard(input: { policyId: string; customerId: string }, deps: { stripe: StripeGateway }) {
+export async function payByTestCard(
+  input: { policyId: string; customerId: string },
+  deps: { stripe: StripeGateway },
+  paymentMethod: "pm_card_visa" | "pm_card_createDispute" = "pm_card_visa", // the second succeeds, then Stripe disputes it at once
+) {
   const { stripeCustomerId, payment, amountCents } = await openPayment(input, "card", deps.stripe);
-  return confirmOnServer(
+  const paid = await confirmOnServer(
     payment,
     {
       amount: amountCents,
       currency: "usd",
       allowed_payment_method_types: ["card"],
-      payment_method: "pm_card_visa",
+      payment_method: paymentMethod,
       confirm: true,
       customer: stripeCustomerId,
       metadata: { payment_id: payment.id },
     },
     deps,
   );
+  if (paymentMethod === "pm_card_createDispute") await applyDisputesOf(paid.intentId, deps);
+  return paid;
+}
+
+/** Disputes Stripe already holds on a PaymentIntent, applied now like the webhook would; the webhook then finds them done. */
+export async function applyDisputesOf(intentId: string, deps: { stripe: StripeGateway }) {
+  const { data } = await deps.stripe.disputes.list({ payment_intent: intentId });
+  let outcome: "processed" | "already_applied" | "ignored_unknown" = "ignored_unknown";
+  for (const dispute of data) {
+    const applied = (await db.transaction((tx) => applyDispute(tx, dispute))).outcome;
+    if (applied === "processed" || outcome === "ignored_unknown") outcome = applied;
+  }
+  return outcome;
 }
 
 /** Create and confirm the PaymentIntent for an open payment row (outside any transaction), then apply Stripe's answer. */
@@ -143,7 +160,7 @@ async function confirmOnServer(payment: Payment, params: Stripe.PaymentIntentCre
   await logOutbound({ provider: "stripe", type: "POST /v1/payment_intents", externalId: intent.id, payload: { request: params, idempotencyKey: key, status: intent.status }, paymentId: payment.id });
   await db.transaction((tx) => applyPaymentIntent(tx, intent));
   const [{ status }] = await db.select({ status: payments.status }).from(payments).where(eq(payments.id, payment.id));
-  return { paymentId: payment.id, status };
+  return { paymentId: payment.id, status, intentId: intent.id };
 }
 
 /**
@@ -169,6 +186,45 @@ export async function cancelPendingPayment(paymentId: string, deps: { stripe: St
   // Keyed by the idempotency key: the PaymentIntent's ID already keys the row of the call that created it.
   await logOutbound({ provider: "stripe", type, externalId: key, payload: { paymentIntent: intent.id, status: intent.status }, paymentId: payment.id });
   await db.transaction((tx) => applyPaymentIntent(tx, intent));
+  return { policyId: payment.policyId };
+}
+
+/** Stripe statuses that wait for the business to answer: a dispute, or an inquiry before it becomes one. */
+const AWAITING_RESPONSE = new Set(["needs_response", "warning_needs_response"]);
+
+/**
+ * Broker: answer a dispute. Stripe sends the evidence to the card issuer (`submit: true`) and answers with the dispute
+ * under review, applied at once; the outcome arrives later by webhook. In the sandbox the text `winning_evidence` or
+ * `losing_evidence` decides the outcome.
+ */
+export async function submitDisputeEvidence(paymentId: string, input: { text: string }, deps: { stripe: StripeGateway }) {
+  return respondToDispute(paymentId, "dispute-evidence", deps, (id, key) =>
+    deps.stripe.disputes.update(id, { evidence: { uncategorized_text: input.text }, submit: true }, { idempotencyKey: key }),
+  );
+}
+
+/** Broker: accept a dispute. Stripe closes it as lost; the dispute line stays, so the amount stays due. */
+export async function acceptDispute(paymentId: string, deps: { stripe: StripeGateway }) {
+  return respondToDispute(paymentId, "dispute-close", deps, (id, key) => deps.stripe.disputes.close(id, undefined, { idempotencyKey: key }));
+}
+
+async function respondToDispute(paymentId: string, action: string, deps: { stripe: StripeGateway }, call: (disputeId: string, key: string) => Promise<StripeDispute>) {
+  const [payment] = isUuid(paymentId) ? await db.select().from(payments).where(eq(payments.id, paymentId)) : [];
+  if (!payment?.stripeDisputeId || !AWAITING_RESPONSE.has(payment.disputeStatus ?? "")) throw new NotFoundError("Dispute waiting for a response");
+
+  const key = idempotencyKey(payment, action);
+  const type = action === "dispute-close" ? "POST /v1/disputes/:id/close" : "POST /v1/disputes/:id";
+  let dispute: StripeDispute;
+  try {
+    dispute = await call(payment.stripeDisputeId, key);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    await logOutbound({ provider: "stripe", type, externalId: key, payload: { dispute: payment.stripeDisputeId }, error: message, paymentId: payment.id });
+    if (stripeRefused(error)) throw new StripeRefusedError(`Stripe refused: ${message.replace(/^\[req_\w+\] /, "")}`);
+    throw new StripeUnavailableError("Stripe did not answer, so nothing changed. Try again.");
+  }
+  await logOutbound({ provider: "stripe", type, externalId: key, payload: { dispute: dispute.id, status: dispute.status }, paymentId: payment.id });
+  await db.transaction((tx) => applyDispute(tx, dispute));
   return { policyId: payment.policyId };
 }
 
@@ -266,6 +322,67 @@ export async function applyCheckoutSession(tx: Tx, session: StripeCheckoutSessio
     .set({ stripeCheckoutSessionId: session.id, stripePaymentIntentId: intentId, updatedAt: sql`now()` })
     .where(eq(payments.id, payment.id));
   return { outcome: "processed" as const, paymentId: payment.id };
+}
+
+/** What a dispute moved, from its balance transactions: withdrawn from us, and reinstated if it was won. Fees excluded. */
+export function disputeFunds(dispute: StripeDispute) {
+  const withdrawn = -dispute.balance_transactions.reduce((total, bt) => total + Math.min(bt.amount, 0), 0);
+  const reinstated = dispute.balance_transactions.reduce((total, bt) => total + Math.max(bt.amount, 0), 0);
+  return { withdrawn, reinstated };
+}
+
+/**
+ * Apply a card dispute retrieved from Stripe: record its status, then post what its balance transactions say moved.
+ * Funds withdrawn post a `dispute` line (the customer owes the payment again); funds reinstated (won) post its mirror
+ * `dispute_reversal`. Derived from Stripe's current state, so the events can arrive in any order. Idempotent.
+ */
+export async function applyDispute(tx: Tx, dispute: StripeDispute) {
+  const intentId = typeof dispute.payment_intent === "string" ? dispute.payment_intent : (dispute.payment_intent?.id ?? null);
+  const found = intentId ? await findPayment(tx, { intentId }) : null;
+  if (!found) return { outcome: "ignored_unknown" as const, paymentId: null };
+  const payment = await lockPayment(tx, found);
+  if (payment.stripeDisputeId && payment.stripeDisputeId !== dispute.id) {
+    throw new Error(`${payment.displayId} already has dispute ${payment.stripeDisputeId}; a second dispute ${dispute.id} needs handling by hand`);
+  }
+
+  const recorded = { stripeDisputeId: dispute.id, disputeStatus: dispute.status, disputeReason: dispute.reason, refundable: dispute.is_charge_refundable };
+  const changed = (Object.keys(recorded) as (keyof typeof recorded)[]).some((k) => payment[k] !== recorded[k]);
+  if (changed) await tx.update(payments).set({ ...recorded, updatedAt: sql`now()` }).where(eq(payments.id, payment.id));
+
+  const { withdrawn, reinstated } = disputeFunds(dispute);
+  // Checked under the policy lock rather than left to the unique index: a refused insert would still use up an L- number.
+  const lines = await tx.select().from(ledgerEntries).where(and(eq(ledgerEntries.paymentId, payment.id), inArray(ledgerEntries.type, ["dispute", "dispute_reversal"])));
+  let line = lines.find((l) => l.type === "dispute");
+  const today = sql`(now() at time zone 'utc')::date`;
+  let posted = false;
+  if (withdrawn > 0 && !line) {
+    [line] = await tx
+      .insert(ledgerEntries)
+      .values({
+        policyId: payment.policyId,
+        type: "dispute",
+        amountCents: withdrawn,
+        effectiveDate: today,
+        paymentId: payment.id,
+        description: `Payment ${payment.displayId} disputed by the cardholder (${dispute.reason}), so it is due again`,
+      })
+      .returning();
+    posted = true;
+  }
+  if (reinstated > 0 && !lines.some((l) => l.type === "dispute_reversal")) {
+    if (!line) throw new Error(`Stripe reinstated funds for ${dispute.id} but ${payment.displayId} has no dispute line`);
+    await tx.insert(ledgerEntries).values({
+      policyId: payment.policyId,
+      type: "dispute_reversal",
+      amountCents: -line.amountCents, // the mirror of the line it reverses
+      effectiveDate: today,
+      paymentId: payment.id,
+      reversesEntryId: line.id,
+      description: `Dispute on ${payment.displayId} won, so the payment counts again`,
+    });
+    posted = true;
+  }
+  return { outcome: changed || posted ? ("processed" as const) : ("already_applied" as const), paymentId: payment.id };
 }
 
 /** What Stripe holds for one payment: through its Checkout Session while we have no PaymentIntent ID. */

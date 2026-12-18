@@ -11,7 +11,7 @@ export default async function Page() {
       <div className="max-w-2xl space-y-1">
         <h1 className="text-display">Stripe reconciliation</h1>
         <p className="text-sm text-ink-muted">
-          Checks every payment and refund against Stripe: its status, its amount, and the ledger lines that status should have posted. A row Stripe moved on without
+          Checks every payment, refund and card dispute against Stripe: its status, its amount, and the ledger lines that status should have posted. A row Stripe moved on without
           telling us (a missed webhook) can be repaired here, the same way the webhook would have applied it.
         </p>
       </div>

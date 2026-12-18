@@ -4,6 +4,7 @@ import { Landmark } from "lucide-react";
 import { useActionState } from "react";
 import { Button } from "@/components/ui/button";
 import { payByBank } from "@/server/actions/paymentActions";
+import { Select } from "@/components/ui/select";
 
 /** Test mode: the policyholder picks how Stripe's test bank account behaves. */
 export function PayByBankForm({ policyId }: { policyId: string }) {
@@ -17,11 +18,11 @@ export function PayByBankForm({ policyId }: { policyId: string }) {
         </Button>
         <label className="flex items-center gap-2 text-xs text-ink-muted">
           Test account
-          <select name="testOutcome" defaultValue="success" className="h-8 rounded-sm border border-line-strong bg-surface px-2 text-sm text-ink">
+          <Select name="testOutcome" defaultValue="success" size="sm">
             <option value="success">Succeeds</option>
             <option value="processing">Stays pending</option>
             <option value="insufficient_funds">Insufficient funds</option>
-          </select>
+          </Select>
         </label>
       </div>
       {state && !state.ok && (

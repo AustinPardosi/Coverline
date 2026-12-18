@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { ActionButton } from "@/components/ActionButton";
 import { CopyLinkButton } from "@/components/CopyLinkButton";
 import { CancelPendingPaymentButton } from "@/components/CancelPendingPaymentButton";
+import { DisputeResponse } from "@/components/DisputeResponse";
 import { CertificateForm } from "@/components/CertificateForm";
 import { CertificateList } from "@/components/CertificateList";
 import { CoverageTerm } from "@/components/CoverageTerm";
@@ -22,7 +23,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { GL_LIMITS, type GlLimit, rate, RATING, SHORT_RATE } from "@/domain/rating";
 import { DEMO_PASSWORD } from "@/lib/demo";
-import { DOCUMENT_KIND, formatDate, formatMoment, formatMoney, stripeDashboardUrl, TRANSACTION_LABEL } from "@/lib/format";
+import { DISPUTE_LABEL, DOCUMENT_KIND, formatDate, formatMoment, formatMoney, stripeDashboardUrl, TRANSACTION_LABEL } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { checkEmails, resendEmail } from "@/server/actions/emailActions";
 import { addCoverage, cancelPolicy, changeLimit, correctEffectiveDate, previewAddCoverage, previewCancellation, previewCorrection, previewLimitChange, previewReinstatement, previewRemoveCoverage, previewRenewal, reinstatePolicy, removeCoverage, renewPolicy } from "@/server/actions/policyActions";
@@ -35,6 +36,7 @@ import { listCertificates } from "@/server/services/certificateService";
 import { getPolicyWorkspace } from "@/server/services/policyService";
 import { statementAsRecorded } from "@/server/services/statementService";
 import { traceStatement } from "@/server/services/traceService";
+import { Select } from "@/components/ui/select";
 
 function StripeLink({ id }: { id: string | null }) {
   if (!id) return <span className="text-ink-muted">—</span>;
@@ -189,11 +191,11 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
               >
                 {add && <FromAi suggestion={add} />}
                 <Field label="Coverage">
-                  <select name="code" className="h-9 w-full rounded-sm border border-line-strong bg-surface px-2.5 text-sm">
+                  <Select name="code" className="w-full">
                     <option value="CYBER">
                       {RATING.CYBER.name}, {RATING.CYBER.limitLabel}, {formatMoney(rate("CYBER", policy.annualRevenueCents).annualCents)} a year
                     </option>
-                  </select>
+                  </Select>
                 </Field>
                 <Field label="Effective date" hint={`Inside the term, ${formatDate(policy.termStart)} to ${formatDate(policy.termEnd)}. It runs to the term end.`}>
                   <Input type="date" name="effectiveDate" min={policy.termStart} max={lastDay} defaultValue={add?.effectiveDate} required />
@@ -290,13 +292,13 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
                   </p>
                 </div>
                 <Field label="New limits">
-                  <select name="limit" defaultValue={limits?.limit ?? (liveGl.at(-1)?.limitLabel === GL_LIMITS["2M/4M"].limitLabel ? "1M/2M" : "2M/4M")} className="h-9 w-full rounded-sm border border-line-strong bg-surface px-2.5 text-sm">
+                  <Select name="limit" defaultValue={limits?.limit ?? (liveGl.at(-1)?.limitLabel === GL_LIMITS["2M/4M"].limitLabel ? "1M/2M" : "2M/4M")} className="w-full">
                     {Object.entries(GL_LIMITS).map(([key, o]) => (
                       <option key={key} value={key}>
                         {o.limitLabel}, {formatMoney(rate("GL", policy.annualRevenueCents, key as GlLimit).annualCents)} a year
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </Field>
                 <Field label="Effective date" hint={`Inside the term, ${formatDate(policy.termStart)} to ${formatDate(policy.termEnd)}.`}>
                   <Input type="date" name="effectiveDate" min={policy.termStart} max={lastDay} defaultValue={limits?.effectiveDate} required />
@@ -515,7 +517,10 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
                   <TableCell className="font-mono text-xs">{p.displayId}</TableCell>
                   <TableCell>{p.method === "us_bank_account" ? "Bank" : "Card"}</TableCell>
                   <TableCell>
-                    <StatusBadge status={p.status} />
+                    <span className="flex flex-wrap gap-1">
+                      <StatusBadge status={p.status} />
+                      {p.disputeStatus && <StatusBadge status={p.disputeStatus} label={DISPUTE_LABEL[p.disputeStatus] ?? `Dispute: ${p.disputeStatus}`} />}
+                    </span>
                   </TableCell>
                   <TableCell>
                     <StripeLink id={p.stripePaymentIntentId} />
@@ -526,7 +531,15 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
                   <TableCell className="text-ink-muted">{formatMoment(p.createdAt)}</TableCell>
                   <TableCell className="max-w-xs whitespace-normal text-ink-muted">
                     {/* a pending bank debit: Stripe has said nothing yet, so its cancel (and a refusal) sits here */}
-                    {p.status === "pending" && p.method === "us_bank_account" ? <CancelPendingPaymentButton paymentId={p.id} /> : (p.failureMessage ?? "")}
+                    {p.status === "pending" && p.method === "us_bank_account" ? (
+                      <CancelPendingPaymentButton paymentId={p.id} />
+                    ) : p.disputeStatus === "needs_response" || p.disputeStatus === "warning_needs_response" ? (
+                      <DisputeResponse paymentId={p.id} policyNumber={policy.policyNumber} />
+                    ) : p.disputeStatus ? (
+                      `Disputed as ${p.disputeReason}`
+                    ) : (
+                      (p.failureMessage ?? "")
+                    )}
                   </TableCell>
                 </TableRow>
               ))}

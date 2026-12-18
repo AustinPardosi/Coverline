@@ -9,7 +9,7 @@ import { toFailure, type ActionResult } from "./result";
 
 export type ReconcileState = ActionResult<{ report: Reconciliation; ranAt: string; repaired: string | null }> | null;
 
-const Repair = z.object({ kind: z.enum(["payment", "refund"]), id: z.uuid() });
+const Repair = z.object({ kind: z.enum(["payment", "refund", "dispute"]), id: z.uuid() });
 
 /** Run the reconciliation; with `repair=<kind>:<id>`, first apply Stripe's state to that one row (its missed webhook). */
 export async function reconcile(_previous: ReconcileState, formData: FormData): Promise<ReconcileState> {

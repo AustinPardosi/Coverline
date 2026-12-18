@@ -15,7 +15,7 @@
 [![Postgres](https://img.shields.io/badge/Postgres-Neon-4169e1?logo=postgresql&logoColor=white)](drizzle/)
 [![Stripe](https://img.shields.io/badge/Stripe-test_mode-635bff?logo=stripe&logoColor=white)](#integrations)
 [![Mailtrap](https://img.shields.io/badge/Mailtrap-Email_Sandbox-22d172)](#integrations)
-[![Tests](https://img.shields.io/badge/tests-336_passing-e8a33d?logo=vitest&logoColor=white)](#testing)
+[![Tests](https://img.shields.io/badge/tests-351_passing-e8a33d?logo=vitest&logoColor=white)](#testing)
 
 **[Live app](https://coverline-beta.vercel.app)** · **[Video](#try-it)** · **[Reviewer path](#reviewer-path-2-minutes)** · **[Decision log](docs/decision-log.md)** · **[Spec](docs/SPEC.md)**
 
@@ -155,6 +155,7 @@ Rule of thumb: every day earlier adds $5.00, and every day later takes $5.00 off
 - **Stripe reconciliation:** every payment and refund checked against Stripe (status, amount, the ledger lines it should have posted); a missed webhook is repaired with one click, the webhook's own way
 - **Earned premium report:** policy premium, earned and unearned for the whole book as of any date, each figure with its formula. It opens inside the book's terms, with the quarter starts one click away
 - **Journal:** the ledger as double entry. Every line is one journal entry, read from its sign: Premium receivable against Cash at Stripe for money, against Unearned premium for premium. Each policy's earning moves unearned to earned as of any date, and the trial balance shows debits equal to credits. Each account ties out with another screen: receivable with the policy balances, earned and unearned with the earned premium report, cash with Stripe through reconciliation
+- **Card disputes:** when a cardholder disputes a payment, Stripe takes the money back and Coverline posts a `dispute` line, so it is due again. The broker submits evidence or accepts the dispute from the policy's payments; if the dispute is won, the money comes back as a `dispute_reversal`. Reconciliation checks every dispute against Stripe, and refunds skip a payment Stripe will no longer refund
 - **Rating worksheet:** the broker enters the insured's annual revenue when issuing, and each coverage is rated on it: revenue ÷ $1,000 × rate × limit factor, or the minimum premium. The new-policy form shows the worksheet line as you type; the declarations PDF and the trace drawer show it for every charge
 - **Reports** in the header holds the earned premium report, the journal, commissions and reconciliation as tabs
 - **Commission report:** 15% of the premium every transaction wrote. Returned premium takes its share back as a chargeback, and a reinstatement pays it again
@@ -435,7 +436,7 @@ Two external services, both in sandbox mode, carry the workflow end to end:
 
 | Service | Mode | What it does in Coverline | Status |
 | --- | --- | --- | --- |
-| **Stripe** | Test mode, US sandbox, API `2026-11-18.endive`, `stripe` 23 | Customers, card payments (Checkout), bank payments (ACH PaymentIntents), refunds, 9 webhook events | **Live sandbox** |
+| **Stripe** | Test mode, US sandbox, API `2026-11-18.endive`, `stripe` 23 | Customers, card payments (Checkout), bank payments (ACH PaymentIntents), refunds, card disputes, 13 webhook events | **Live sandbox** |
 | **Mailtrap** | Email Sandbox, `mailtrap` 6 | Emails the declarations, endorsement and cancellation PDFs, then reads the sandbox back by API to confirm each one landed (`captured`) | **Live sandbox** |
 | OpenRouter | Real API, JSON-schema output | Email to action and Explain my bill | Optional extra |
 | Rating | In-app `RATING_V2` | Rates each coverage on the insured's annual revenue: GL $1.46 and Cyber $0.73 per $1,000, minimums $1,000.00 and $750.00 | Simulated |
@@ -449,6 +450,7 @@ Two external services, both in sandbox mode, carry the workflow end to end:
 | --- | --- |
 | Card `4242 4242 4242 4242` | Succeeds |
 | Card `4000 0000 0000 5126` | The charge succeeds. Its refund first reports `succeeded`, then `failed` a few minutes later, and Coverline posts a `refund_reversal` |
+| Demo scenario "Card payment disputed" | The Cyber payment uses Stripe's dispute test card (`pm_card_createDispute`): Stripe disputes it at once and withdraws $1,530.00, so Coverline posts a `dispute` line and it is due again. On the policy, **Submit evidence** with the text `winning_evidence` wins it in a few seconds (Stripe reinstates the funds and Coverline posts the `dispute_reversal`); `losing_evidence` or **Accept dispute** loses it |
 | Pay by bank, "Succeeds" | Pending first, then settles by webhook about 15 s later |
 | Pay by bank, "Stays pending" | Stays pending until the broker cancels it |
 | Pay by bank, "Insufficient funds" | Fails by webhook with Stripe's reason, and nothing posts. Stripe's sandbox sends the failure anywhere from 15 seconds to about 20 minutes later (both seen during the build); until then the payment shows as pending |
@@ -482,9 +484,9 @@ Rules that matter are enforced as low in the stack as possible, so a bug in one 
 ## Testing
 
 ```text
-src/domain/__tests__       130 tests   engine + money + rating + earned premium + commission + journal: every golden number, exact to the cent
+src/domain/__tests__       133 tests   engine + money + rating + earned premium + commission + journal: every golden number, exact to the cent
 src/lib/__tests__           21 tests   formatting (cents, signs, UTC dates, rating worksheet lines, Stripe dashboard links)
-src/server/**/__tests__    185 tests   services on a real Postgres 18 (Docker); Stripe, Mailtrap and OpenRouter faked at the boundary
+src/server/**/__tests__    197 tests   services on a real Postgres 18 (Docker); Stripe, Mailtrap and OpenRouter faked at the boundary
 ```
 
 CI (GitHub Actions, `.github/workflows/ci.yml`) runs typecheck, lint and every test, services included on a Postgres 18 container, on each push to `main` and each pull request.

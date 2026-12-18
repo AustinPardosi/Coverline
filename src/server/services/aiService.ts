@@ -236,10 +236,12 @@ function templateExplanation(ws: PolicyWorkspace): string[] {
   const total = (types: string[]) => ws.statement.filter((l) => types.includes(l.type)).reduce((sum, l) => sum + l.amountCents, 0);
   const paid = -total(["payment"]);
   const refunded = total(["refund", "refund_reversal"]);
+  const disputed = total(["dispute", "dispute_reversal"]);
   const balance = ws.balanceCents;
   return [
     `Your premium for this policy is ${formatMoney(ws.premiumCents)}, the sum of every charge and adjustment on your statement.`,
     paid > 0 ? `You have paid ${formatMoney(paid)}.` : "You have not paid anything yet.",
+    ...(disputed > 0 ? [`Your bank took back ${formatMoney(disputed)} of that after a dispute.`] : []),
     ...(refunded > 0 ? [`${formatMoney(refunded)} has been refunded to you.`] : []),
     balance > 0 ? `That leaves ${formatMoney(balance)} to pay.` : balance < 0 ? `That leaves a credit of ${formatMoney(-balance)} on your policy.` : "That leaves nothing to pay.",
     "Open “Why this amount?” on any line to see how it was calculated.",

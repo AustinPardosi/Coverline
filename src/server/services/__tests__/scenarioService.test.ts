@@ -104,6 +104,23 @@ describe("createScenarioPolicy", () => {
     expect(cancelled.refunds.map((r) => [r.status, r.amountCents, r.paymentDisplayId])).toEqual([["succeeded", 276000, "PAY-000003"]]);
   });
 
+  it("disputed: the Cyber payment is made with Stripe's dispute test card, disputed at once and applied without waiting for the webhook: $1,530.00 due again", async () => {
+    const stripe = fakeStripe();
+    const { policyId } = await createScenarioPolicy(brokerId, { stripe }, "disputed");
+    const ws = (await getPolicyWorkspace(policyId))!;
+
+    expect(stripe.calls.filter((c) => c.method === "paymentIntents.create").map((c) => (c.params as { payment_method: string }).payment_method)).toEqual(["pm_card_visa", "pm_card_createDispute"]);
+    expect(ws.statement.map((r) => [r.displayId, r.type, r.amountCents, r.balanceCents])).toEqual([
+      ["L-000001", "premium_charge", 365000, 365000],
+      ["L-000002", "payment", -365000, 0],
+      ["L-000003", "premium_charge", 153000, 153000],
+      ["L-000004", "payment", -153000, 0],
+      ["L-000005", "dispute", 153000, 153000],
+    ]);
+    expect(ws.payments[1]).toMatchObject({ displayId: "PAY-000002", status: "succeeded", disputeStatus: "needs_response", disputeReason: "fraudulent", refundable: false });
+    expect(await handleStripeEvent(stripeEvent("evt_1", "charge.dispute.created", ws.payments[1].stripeDisputeId!), { stripe })).toEqual({ status: 200, outcome: "already_applied" });
+  });
+
   it("refuses when the seeded Acme Robotics is missing", async () => {
     await truncateAll(db);
     await expect(createScenarioPolicy(brokerId, { stripe: fakeStripe() })).rejects.toThrow("Acme Robotics Inc. not found.");

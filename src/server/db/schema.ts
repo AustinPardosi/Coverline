@@ -33,6 +33,8 @@ export const ledgerType = pgEnum("ledger_type", [
   "payment",
   "refund",
   "refund_reversal",
+  "dispute",
+  "dispute_reversal",
 ]);
 export const paymentStatus = pgEnum("payment_status", ["open", "pending", "succeeded", "failed", "canceled"]);
 export const paymentMethod = pgEnum("payment_method", ["card", "us_bank_account"]);
@@ -175,6 +177,11 @@ export const payments = pgTable(
     stripePaymentIntentId: text("stripe_payment_intent_id").unique(),
     failureCode: text("failure_code"),
     failureMessage: text("failure_message"),
+    // A card dispute on this payment, as Stripe last reported it. ponytail: one dispute per payment; a second would need a disputes table.
+    stripeDisputeId: text("stripe_dispute_id").unique(),
+    disputeStatus: text("dispute_status"), // Stripe's dispute status, e.g. needs_response, under_review, won, lost
+    disputeReason: text("dispute_reason"), // e.g. fraudulent
+    refundable: boolean("refundable").notNull().default(true), // false while Stripe will not refund the disputed charge
     createdAt: moment("created_at"),
     updatedAt: moment("updated_at"),
   },
@@ -235,12 +242,17 @@ export const ledgerEntries = pgTable(
         or (${t.type} = 'premium_reversal' and ${t.transactionId} is not null and ${t.coverageId} is not null and ${t.reversesEntryId} is not null)
         or (${t.type} = 'payment' and ${t.paymentId} is not null)
         or (${t.type} = 'refund' and ${t.refundId} is not null)
-        or (${t.type} = 'refund_reversal' and ${t.refundId} is not null and ${t.reversesEntryId} is not null)`,
-    ),
+        or (${t.type} = 'refund_reversal' and ${t.refundId} is not null and ${t.reversesEntryId} is not null)
+        or (${t.type}::text = 'dispute' and ${t.paymentId} is not null)
+        or (${t.type}::text = 'dispute_reversal' and ${t.paymentId} is not null and ${t.reversesEntryId} is not null)`,
+    ), // ::text: a new enum value cannot be used in the migration transaction that adds it
     // A unique violation on these means "already posted", not an error.
     uniqueIndex("one_line_per_payment").on(t.paymentId).where(sql`${t.type} = 'payment'`),
     uniqueIndex("one_line_per_refund").on(t.refundId).where(sql`${t.type} = 'refund'`),
     uniqueIndex("one_reversal_per_refund").on(t.refundId).where(sql`${t.type} = 'refund_reversal'`),
+    // One dispute and one dispute reversal per payment. Only payment and dispute lines carry payment_id, so no predicate
+    // (an index predicate could not name the new enum values in the migration that adds them).
+    uniqueIndex("one_line_per_payment_and_type").on(t.paymentId, t.type),
     uniqueIndex("one_charge_per_coverage").on(t.coverageId).where(sql`${t.type} = 'premium_charge'`),
     uniqueIndex("one_return_per_coverage").on(t.coverageId).where(sql`${t.type} = 'return_premium'`),
   ],

@@ -2,6 +2,16 @@
 
 Newest at the top. Times are local (WIB, UTC+7). Entries marked "planning" were made on 2026-12-17 while writing the spec, before the 48-hour trial window started; their exact times were not recorded.
 
+## 2026-12-18 14:55 · Card disputes: a succeeded payment can still be taken back
+A succeeded card payment was treated as final; a chargeback is the one way it is not. So:
+- **Two new line types, named after Stripe's reporting categories.** `dispute` (+amount: the customer owes it again) when Stripe withdraws the funds; `dispute_reversal` (the mirror) when a won dispute's funds are reinstated. "Chargeback" already means commission returned on cancellation in the commission report, so the ledger avoids it.
+- **Posted from the money, not the status.** Each `charge.dispute.*` event retrieves the Dispute and posts what its `balance_transactions` say moved (withdrawals and reinstatements, fees excluded). Statuses keep growing (`prevented`, `appeal_*`); the balance transactions do not lie. An inquiry withdraws nothing, posts nothing, and only shows its status. Any order of events converges, and a missed webhook is found and repaired by reconciliation, which now lists every dispute Stripe holds on Coverline's payments.
+- **The dispute fee is not on the statement.** Stripe charges the business $15.00 per dispute; it is not the customer's money, so it is not a line. Coverline's Cash at Stripe in the journal is the customer side only.
+- **Stored on the payment, one per payment.** Stripe's dispute ID, status, reason and `is_charge_refundable` sit on the payment row; a second dispute on the same payment is an `error` in the integration log for a person, not a guess. Refund allocation skips a payment Stripe will no longer refund.
+- **The broker answers through Stripe.** "Submit evidence" sends the broker's text as `uncategorized_text` with `submit: true`; "Accept dispute" closes it as lost. Both apply Stripe's answer at once. In the sandbox, `winning_evidence` and `losing_evidence` pick the outcome.
+- **A demo scenario shows it** without typing card numbers: the Cyber payment uses `pm_card_createDispute`, and the scenario applies the dispute Stripe opens at once (the webhooks then find it applied).
+- **Migration 0009 compares the new enum values as text.** drizzle-kit runs every pending migration in one transaction, and Postgres refuses a new enum value before that transaction commits; the unique index is a plain `(payment_id, type)` because only payment and dispute lines carry a payment.
+
 ## 2026-12-18 14:35 · Rating worksheet: premiums rated on annual revenue (RATING_V2)
 The flat price table was the most obvious simplification left. Commercial General Liability is commonly rated on an exposure base such as revenue, so:
 - **One exposure, revenue, stored on the policy.** The broker enters it in whole dollars at issue (up to $1,000,000,000); Add coverage, Change limits and renewal rate on the same figure. No premium audit yet: the revenue is taken as entered.

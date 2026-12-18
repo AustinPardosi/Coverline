@@ -100,6 +100,39 @@ describe("traceStatement for the broker", () => {
     });
   });
 
+  it("explains a card dispute and its win: the payment taken back and returned, with Stripe's dispute ID", async () => {
+    ({ policyId } = await createScenarioPolicy(brokerId, { stripe }, "disputed")); // CVL-2027-000002: L-000009 disputes PAY-000004
+    const intentId = (await getPolicyWorkspace(policyId))!.payments[1].stripePaymentIntentId!;
+    const dispute = stripe.disputePayment(intentId, { status: "won" });
+    await handleStripeEvent(stripeEvent("evt_won", "charge.dispute.funds_reinstated", dispute.id), { stripe });
+    const broker = await traces("broker");
+
+    expect(byLine(broker, "L-000009")).toMatchObject({
+      title: "Payment disputed",
+      sentence: "The cardholder disputed PAY-000004 as fraudulent, so the card issuer took the $1,530.00 back and it is due again.",
+      formula: null,
+      facts: [
+        { label: "Caused by", value: "PAY-000004 · Card payment, succeeded" },
+        { label: "Effective", value: expect.stringMatching(/ · recorded /) },
+        { label: "Linked lines", value: "Takes back L-000008 (PAY-000004) · Reversed by L-000010" },
+        { label: "Stripe", value: dispute.id },
+      ],
+    });
+    expect(byLine(broker, "L-000010")).toMatchObject({
+      title: "Dispute won",
+      sentence: "The card issuer decided the dispute on PAY-000004 for us and returned the $1,530.00, so the payment counts again.",
+      facts: expect.arrayContaining([{ label: "Linked lines", value: "Reverses L-000009" }]),
+    });
+    expect(byLine(broker, "L-000008").facts).toContainEqual({ label: "Linked lines", value: "Disputed by L-000009" });
+
+    const plain = await traces("policyholder");
+    expect(plain.slice(-2).map((t) => [t.title, t.sentence])).toEqual([
+      ["Payment taken back by your bank", "Your bank took back your $1,530.00 card payment after a dispute, so it is due again."],
+      ["Dispute closed", "The dispute on your $1,530.00 card payment was closed and the money came back, so that payment counts again."],
+    ]);
+    for (const t of plain) expect(JSON.stringify(t)).not.toMatch(INTERNAL);
+  });
+
   it("explains a cancellation on Jul 1: return premiums, the refund and the refund reversal when Stripe later fails it", async () => {
     await cancelPolicy(policyId, { cancelDate: "2027-07-01", reason: "Customer changed carrier", expectedNetCents: -276000, expectedRefundCents: 276000 }, brokerId, {
       stripe,

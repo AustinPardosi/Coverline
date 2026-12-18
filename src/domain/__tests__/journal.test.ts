@@ -18,6 +18,8 @@ describe("posting: every ledger line is one journal entry, by its sign", () => {
     ["return_premium", -184000, "unearned", "receivable", 184000],
     ["refund", 276000, "receivable", "cash", 276000],
     ["refund_reversal", -276000, "cash", "receivable", 276000],
+    ["dispute", 365000, "receivable", "cash", 365000], // the card issuer takes a payment back
+    ["dispute_reversal", -365000, "cash", "receivable", 365000], // the dispute is won and the money comes back
   ] as const)("%s %i: debit %s, credit %s", (type, amount, debit, credit, amountCents) => {
     expect(posting(line(type, amount))).toEqual({ debit, credit, amountCents });
   });

@@ -50,7 +50,7 @@ describe("reconcile with Stripe", () => {
     const report = await reconcileWithStripe({ stripe });
 
     expect(report.rows.map((r) => [r.displayId, r.coverline.status, r.stripe.status, r.issues])).toEqual([["PAY-000001", "succeeded", "succeeded", []]]);
-    expect(report.totals).toEqual({ stripeCollectedCents: 365000, ledgerPaymentsCents: 365000, stripeRefundedCents: 0, ledgerRefundsCents: 0 });
+    expect(report.totals).toEqual({ stripeCollectedCents: 365000, ledgerPaymentsCents: 365000, stripeRefundedCents: 0, ledgerRefundsCents: 0, stripeDisputedCents: 0, ledgerDisputesCents: 0 });
     expect(report.mismatched).toBe(0);
     const runs = (await listIntegrationEvents({ provider: "stripe", direction: "outbound" })).filter((e) => e.type === "GET reconciliation");
     expect(runs).toHaveLength(1); // every run is in the integration log
@@ -91,6 +91,26 @@ describe("reconcile with Stripe", () => {
     expect(await repairFromStripe("refund", refund.id, { stripe })).toEqual({ displayId: "RFD-000001", outcome: "processed" });
     expect((await reconcileWithStripe({ stripe })).mismatched).toBe(0);
     expect((await workspace()).balanceCents).toBe(-3500); // the credit is back, ready to refund again
+  });
+
+  it("finds a dispute whose webhooks never came: Stripe withdrew $3,650.00, the ledger has nothing; repair posts the dispute line once", async () => {
+    const { paymentId, intent } = await payByCard();
+    const dispute = stripe.disputePayment(intent.id); // no charge.dispute.* event reached Coverline
+
+    const report = await reconcileWithStripe({ stripe });
+    const row = report.rows.find((r) => r.kind === "dispute")!;
+    expect(row).toMatchObject({ id: paymentId, displayId: "PAY-000001", stripeId: dispute.id, coverline: { status: "not recorded", ledgerCents: 0 }, stripe: { status: "needs_response" }, expectedLedgerCents: 365000, repairable: true });
+    expect(row.issues).toEqual(["Stripe says needs_response; Coverline says not recorded.", "The ledger holds $0.00; Stripe's state means $3,650.00."]);
+    expect(report.totals).toMatchObject({ stripeDisputedCents: 365000, ledgerDisputesCents: 0 });
+
+    expect(await repairFromStripe("dispute", paymentId, { stripe })).toEqual({ displayId: "PAY-000001", outcome: "processed" });
+    expect(await repairFromStripe("dispute", paymentId, { stripe })).toEqual({ displayId: "PAY-000001", outcome: "already_applied" });
+
+    const after = await reconcileWithStripe({ stripe });
+    expect(after.mismatched).toBe(0);
+    expect(after.totals).toMatchObject({ stripeDisputedCents: 365000, ledgerDisputesCents: 365000 });
+    expect(after.rows.find((r) => r.kind === "dispute")!.repairable).toBe(false); // nothing left to repair
+    expect((await workspace()).balanceCents).toBe(365000);
   });
 
   it("flags an amount Stripe disagrees with, and offers no repair for it", async () => {

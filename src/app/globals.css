@@ -136,3 +136,11 @@
     backdrop-filter: blur(2px);
   }
 }
+
+/* Fields: brand border plus a soft halo instead of an outline floating 2px off the border.
+   Unlayered on purpose, so it beats the border-color utilities on each field. */
+:is(input:not([type="checkbox"], [type="radio"]), select, textarea):focus-visible {
+  outline: none;
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 18%, transparent);
+}

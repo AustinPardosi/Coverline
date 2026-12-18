@@ -577,6 +577,12 @@ describe("refundable credit and planRefundAllocation", () => {
     expect(planRefundAllocation(state, 276000)).toEqual([{ paymentId: "PAY-1", amountCents: 276000 }]);
   });
 
+  it("skips a payment whose charge Stripe will not refund (disputed): a disputed 365000 + 153000, refund 3500 comes from the 153000", () => {
+    const state = paid([365000, "succeeded"], [153000, "succeeded"]);
+    state.payments[0].refundable = false;
+    expect(planRefundAllocation(state, 3500)).toEqual([{ paymentId: "PAY-2", amountCents: 3500 }]);
+  });
+
   it("payments 365000 / 153000, refund 400000: 365000 then 35000", () => {
     const state = paid([365000, "succeeded"], [153000, "succeeded"]);
     expect(planRefundAllocation(state, 400000)).toEqual([

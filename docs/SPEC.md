@@ -202,7 +202,7 @@ create type user_role as enum ('broker','policyholder');
 create type policy_status as enum ('active','cancelled');
 create type coverage_code as enum ('GL','CYBER');
 create type txn_type as enum ('new_business','renewal','add_coverage','correct_effective_date','change_limit','remove_coverage','cancellation','reinstatement');
-create type ledger_type as enum ('premium_charge','premium_reversal','return_premium','payment','refund','refund_reversal');
+create type ledger_type as enum ('premium_charge','premium_reversal','return_premium','payment','refund','refund_reversal','dispute','dispute_reversal');
 create type payment_status as enum ('open','pending','succeeded','failed','canceled');
 create type payment_method as enum ('card','us_bank_account');
 create type refund_status as enum ('pending','succeeded','failed','canceled');
@@ -291,6 +291,8 @@ create table payments (
   stripe_checkout_session_id text unique,
   stripe_payment_intent_id text unique,
   failure_code text, failure_message text,
+  stripe_dispute_id text unique, dispute_status text, dispute_reason text, -- a card dispute, as Stripe last reported it
+  refundable boolean not null default true,     -- the dispute's is_charge_refundable
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -332,11 +334,14 @@ create table ledger_entries (
     or (type = 'payment' and payment_id is not null)
     or (type = 'refund' and refund_id is not null)
     or (type = 'refund_reversal' and refund_id is not null and reverses_entry_id is not null)
+    or (type = 'dispute' and payment_id is not null)
+    or (type = 'dispute_reversal' and payment_id is not null and reverses_entry_id is not null)
   )
 );
 create unique index one_line_per_payment on ledger_entries(payment_id) where type = 'payment';
 create unique index one_line_per_refund on ledger_entries(refund_id) where type = 'refund';
 create unique index one_reversal_per_refund on ledger_entries(refund_id) where type = 'refund_reversal';
+create unique index one_line_per_payment_and_type on ledger_entries(payment_id, type); -- one dispute and one dispute reversal per payment
 create unique index one_charge_per_coverage on ledger_entries(coverage_id) where type = 'premium_charge';  -- a coverage row has exactly one charge
 create unique index one_return_per_coverage on ledger_entries(coverage_id) where type = 'return_premium';
 
@@ -480,6 +485,8 @@ Only `succeeded` payments can be refunded. Refundable per payment = amount − s
 | Refund succeeded | `refund`, +amount | Webhook, once the Refund retrieved from Stripe is `succeeded` |
 | Refund failed before it succeeded | None | Refund row → `failed`, credit stays, broker refunds it again with “Refund credit” |
 | Refund failed after it succeeded | `refund_reversal`, −amount, `reverses_entry_id` = the refund line | Webhook (`refund.failed` or `refund.updated`), once the Refund is `failed`; the credit is back and the broker refunds it again with “Refund credit” |
+| Card dispute, funds withdrawn | `dispute`, +amount withdrawn, `payment_id` = the disputed payment | Webhook (any `charge.dispute.*`), once the Dispute retrieved from Stripe has a withdrawal in its `balance_transactions`; the payment is due again. An inquiry withdraws nothing and posts nothing |
+| Card dispute won | `dispute_reversal`, −the dispute line, `reverses_entry_id` = the dispute line | Webhook, once the Dispute has a reinstatement in its `balance_transactions`; the payment counts again |
 
 **Safety rails**
 
@@ -529,6 +536,7 @@ Coverline connects **two external services, both in sandbox mode**: Stripe for m
 |---|---|
 | Card payment succeeds | 4242 4242 4242 4242, any future date, any CVC |
 | Card refund fails later | 4000 0000 0000 5126 (`pm_card_refundFail` server-side): the refund starts `succeeded`, then a few minutes later turns `failed` and sends `refund.failed` |
+| Card payment disputed | 4000 0000 0000 0259 (`pm_card_createDispute` server-side, the “Card payment disputed” demo scenario): the payment succeeds and Stripe opens a fraudulent dispute at once. Evidence text `winning_evidence` wins it, `losing_evidence` loses it ([Stripe testing: disputes](https://docs.stripe.com/testing#disputes)) |
 | Bank payment succeeds | `pm_usBankAccount_success` (`processing`, then `succeeded` by webhook) |
 | Bank payment stays pending | `pm_usBankAccount_processing` (stays processing indefinitely) |
 | Bank payment fails | `pm_usBankAccount_insufficientFunds` (`processing`, then `payment_intent.payment_failed`) |
@@ -546,12 +554,13 @@ Stripe does not document how long `pm_usBankAccount_success` stays `processing` 
 | `payment_intent.payment_failed` | Payment → `failed` with Stripe’s code and message; a later success on the same PaymentIntent still wins |
 | `payment_intent.canceled` | Payment → `canceled` (the broker cancelled a pending bank payment) |
 | `refund.created` / `refund.updated` / `refund.failed` | Refund status follows the Refund retrieved from Stripe. `succeeded` → post the `refund` line. `failed` → if a `refund` line exists, post a `refund_reversal`; either way the credit is back and the broker sees Stripe’s `failure_reason` and “Refund credit” |
+| `charge.dispute.created` / `funds_withdrawn` / `funds_reinstated` / `closed` | The payment records the Dispute retrieved from Stripe (ID, status, reason, `is_charge_refundable`). Funds withdrawn in its `balance_transactions` → post the `dispute` line; funds reinstated → post the `dispute_reversal`. Derived from Stripe’s current state, so any order converges. One dispute per payment; a second is an `error` for a person to handle |
 
 The `refund.created`, `refund.updated` and `refund.failed` events cover every refund type since API version 2024-10-28 ([Stripe changelog](https://docs.stripe.com/changelog/acacia/2024-10-28/refund-webhook-update)).
 
 **How every event is applied**
 
-- The handler retrieves the current object from Stripe by its ID (PaymentIntent, Checkout Session or Refund) before opening the DB transaction, and applies that object, not the event body. A late or repeated event then cannot leave stale state.
+- The handler retrieves the current object from Stripe by its ID (PaymentIntent, Checkout Session, Refund or Dispute) before opening the DB transaction, and applies that object, not the event body. A late or repeated event then cannot leave stale state.
 - Status changes are compare-and-set on the current status, so an older event cannot overwrite a newer state. Never order events by `event.created`: it has one-second resolution.
 - Amounts must match the stored row; a mismatch is an `error`, not a silent fix.
 - An action that gets a Stripe object back directly applies it with the same function; an event that then finds the record already in its state is `already_applied`.

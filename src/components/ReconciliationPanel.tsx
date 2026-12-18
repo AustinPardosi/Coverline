@@ -42,6 +42,7 @@ export function ReconciliationPanel() {
             {[
               { label: "Payments", stripe: report.totals.stripeCollectedCents, ledger: report.totals.ledgerPaymentsCents, words: "Stripe collected / payment lines" },
               { label: "Refunds", stripe: report.totals.stripeRefundedCents, ledger: report.totals.ledgerRefundsCents, words: "Stripe refunded / refund lines, net of reversals" },
+              { label: "Disputes", stripe: report.totals.stripeDisputedCents, ledger: report.totals.ledgerDisputesCents, words: "Stripe withdrew, less reinstated / dispute lines, net of reversals" },
             ].map(({ label, stripe, ledger, words }) => (
               <div key={label} className="rounded-md border border-line bg-surface p-4">
                 <dt className="flex items-center gap-2 text-label text-ink-muted">
@@ -84,9 +85,12 @@ export function ReconciliationPanel() {
               </TableHeader>
               <TableBody>
                 {report.rows.map((r) => (
-                  <TableRow key={r.id} className={cn("align-top", r.issues.length > 0 && "bg-status-failed/5")}>
+                  <TableRow key={`${r.kind}:${r.id}`} className={cn("align-top", r.issues.length > 0 && "bg-status-failed/5")}>
                     <TableCell className="space-y-1">
-                      <span className="block font-mono text-[13px] font-medium">{r.displayId}</span>
+                      <span className="block font-mono text-[13px] font-medium">
+                        {r.displayId}
+                        {r.kind === "dispute" && <span className="font-sans font-normal text-ink-muted"> dispute</span>}
+                      </span>
                       <Link href={`/broker/policies/${r.policyId}`} className="block font-mono text-xs text-brand hover:underline">
                         {r.policyNumber}
                       </Link>
@@ -96,7 +100,8 @@ export function ReconciliationPanel() {
                     </TableCell>
                     <TableCell className="space-y-1">
                       {r.stripe.status ? <StatusBadge status={r.stripe.status} /> : <span className="text-xs text-ink-muted">No answer</span>}
-                      {r.stripeId && (
+                      {r.stripeId && r.kind === "dispute" && <span className="block font-mono text-xs text-ink-muted">{r.stripeId}</span>}
+                      {r.stripeId && r.kind !== "dispute" && (
                         <a href={stripeDashboardUrl(r.stripeId)} target="_blank" rel="noreferrer" className="flex items-center gap-1 font-mono text-xs text-brand hover:underline">
                           {r.stripeId.slice(0, 14)}…<ExternalLink className="size-3" />
                         </a>

@@ -4,7 +4,7 @@ import { NotFoundError } from "@/domain/errors";
 import { db } from "@/server/db/client";
 import { emailMessages, integrationEvents, payments, refunds } from "@/server/db/schema";
 import type { StripeGateway } from "@/server/integrations/stripe";
-import { applyCheckoutSession, applyPaymentIntent } from "./paymentService";
+import { applyCheckoutSession, applyDispute, applyPaymentIntent } from "./paymentService";
 import { applyRefund } from "./refundService";
 
 type Outbound = {
@@ -76,6 +76,7 @@ export type StripeEventLike = { id: string; type: string; data: { object: object
 const PAYMENT_INTENT_EVENTS = new Set(["payment_intent.processing", "payment_intent.succeeded", "payment_intent.payment_failed", "payment_intent.canceled"]);
 const SESSION_EVENTS = new Set(["checkout.session.completed", "checkout.session.expired"]);
 const REFUND_EVENTS = new Set(["refund.created", "refund.updated", "refund.failed"]);
+const DISPUTE_EVENTS = new Set(["charge.dispute.created", "charge.dispute.funds_withdrawn", "charge.dispute.funds_reinstated", "charge.dispute.closed"]);
 
 /**
  * The inbound Stripe pipeline (signature already verified): retrieve the object fresh, outside any
@@ -91,7 +92,9 @@ export async function handleStripeEvent(event: StripeEventLike, deps: { stripe: 
         ? { session: await deps.stripe.checkout.sessions.retrieve(objectId) }
         : REFUND_EVENTS.has(event.type)
           ? { refund: await deps.stripe.refunds.retrieve(objectId) }
-          : null;
+          : DISPUTE_EVENTS.has(event.type)
+            ? { dispute: await deps.stripe.disputes.retrieve(objectId) }
+            : null;
 
     let duplicate = false;
     const outcome = await db.transaction(async (tx) => {
@@ -114,7 +117,9 @@ export async function handleStripeEvent(event: StripeEventLike, deps: { stripe: 
           ? await applyCheckoutSession(tx, object.session)
           : object?.refund
             ? await applyRefund(tx, object.refund)
-            : { outcome: "ignored_type" };
+            : object?.dispute
+              ? await applyDispute(tx, object.dispute)
+              : { outcome: "ignored_type" };
       await tx
         .update(integrationEvents)
         .set({ outcome: result.outcome, error: null, paymentId: result.paymentId ?? null, refundId: result.refundId ?? null })

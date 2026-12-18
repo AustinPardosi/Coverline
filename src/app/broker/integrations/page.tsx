@@ -10,6 +10,7 @@ import { formatMoment } from "@/lib/format";
 import { requireRole } from "@/server/auth/guards";
 import { direction, eventOutcome, provider } from "@/server/db/schema";
 import { listIntegrationEvents } from "@/server/services/eventService";
+import { Select } from "@/components/ui/select";
 
 const Filter = z.object({
   provider: z.enum(provider.enumValues).optional().catch(undefined),
@@ -41,14 +42,14 @@ export default async function Page({ searchParams }: PageProps<"/broker/integrat
         {selects.map(({ name, values }) => (
           <label key={name} className="space-y-1.5">
             <span className="block text-label text-ink-muted">{words(name)}</span>
-            <select name={name} defaultValue={filter[name] ?? ""} className="h-9 min-w-36 rounded-sm border border-line-strong bg-surface px-2.5 text-sm">
+            <Select name={name} defaultValue={filter[name] ?? ""} className="w-44">
               <option value="">All</option>
               {values.map((v) => (
                 <option key={v} value={v}>
                   {words(v)}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
         ))}
         <Button type="submit" variant="outline">

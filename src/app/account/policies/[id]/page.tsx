@@ -12,7 +12,7 @@ import { EmptyState } from "@/components/Section";
 import { StatusBadge } from "@/components/StatusBadge";
 import { TraceDrawer } from "@/components/TraceDrawer";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { DOCUMENT_KIND, formatDate, formatMoment, WHAT_HAPPENED } from "@/lib/format";
+import { DISPUTE_WORDS, DOCUMENT_KIND, formatDate, formatMoment, WHAT_HAPPENED } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { requireRole } from "@/server/auth/guards";
 import { getAi } from "@/server/integrations/openrouter";
@@ -218,6 +218,7 @@ export default async function Page({ params }: PageProps<"/account/policies/[id]
                     <span className="block text-xs text-ink-muted">{formatMoment(p.createdAt)}</span>
                   </span>
                   <StatusBadge status={p.status} label={PAYMENT_STATUS[p.status]} />
+                  {p.disputeStatus && DISPUTE_WORDS[p.disputeStatus] && <StatusBadge status={p.disputeStatus} label={DISPUTE_WORDS[p.disputeStatus]} />}
                   {p.failureMessage && <span className="text-ink-muted">{p.failureMessage}</span>}
                   <Money cents={p.amountCents} className="ml-auto" />
                 </li>

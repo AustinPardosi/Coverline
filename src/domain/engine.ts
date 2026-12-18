@@ -280,10 +280,11 @@ export function refundableCreditCents(s: { entries: { amountCents: Cents }[]; re
 /**
  * Split a refund across succeeded payments, largest unrefunded amount first, one slice per payment.
  * A payment's unrefunded amount = its amount - its pending and succeeded refunds (failed ones give it back).
+ * A disputed payment Stripe will not refund is skipped: the card issuer already took that money back.
  */
 export function planRefundAllocation(s: PolicyState, amountCents: Cents): { paymentId: string; amountCents: Cents }[] {
   const unrefunded = s.payments
-    .filter((p) => p.status === "succeeded")
+    .filter((p) => p.status === "succeeded" && p.refundable !== false)
     .map((p) => ({
       paymentId: p.id,
       amountCents: p.amountCents - sum(s.refunds.filter((r) => r.paymentId === p.id && (r.status === "pending" || r.status === "succeeded"))),

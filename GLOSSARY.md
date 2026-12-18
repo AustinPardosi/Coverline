@@ -174,6 +174,16 @@ _Avoid_: return premium (that is premium given back, not money sent)
 **Refund reversal**:
 A line that undoes a refund that failed after it had succeeded, putting the credit back.
 
+**Dispute**:
+A cardholder asking their bank to take back a card payment (a chargeback). When Stripe withdraws the money, a dispute line puts the amount back on the policy: the customer owes it again.
+_Avoid_: chargeback (the commission report uses it for commission returned on cancellation)
+
+**Dispute reversal**:
+A line that undoes a dispute line when the dispute is won and Stripe reinstates the money: the payment counts again.
+
+**Inquiry**:
+A card issuer asking about a payment before it becomes a dispute. No money moves and nothing posts; Stripe's statuses start with `warning_`.
+
 **Statement**:
 Every money line of one policy in the order it was recorded, with a running balance.
 _Avoid_: invoice, ledger (internal word)

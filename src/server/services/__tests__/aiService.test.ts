@@ -268,6 +268,20 @@ describe("explainBill (policyholder)", () => {
     expect(await logged()).toMatchObject([{ kind: "explain_bill", status: "failed" }]);
   });
 
+  it("the template says what a dispute took back, so the sentences still add up", async () => {
+    const disputed = (await createScenarioPolicy(brokerId, { stripe }, "disputed")).policyId;
+    expect(await explainBill(disputed, acmeId, brokerId, { ai: null })).toEqual({
+      source: "template",
+      sentences: [
+        "Your premium for this policy is $5,180.00, the sum of every charge and adjustment on your statement.",
+        "You have paid $5,180.00.",
+        "Your bank took back $1,530.00 of that after a dispute.",
+        "That leaves $1,530.00 to pay.",
+        "Open “Why this amount?” on any line to see how it was calculated.",
+      ],
+    });
+  });
+
   it("gives the template without calling anything when no model is configured", async () => {
     expect(await explainBill(policyId, acmeId, brokerId, { ai: null })).toEqual({ source: "template", sentences: TEMPLATE });
     expect(await logged()).toEqual([]);

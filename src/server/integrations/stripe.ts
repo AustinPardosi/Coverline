@@ -15,6 +15,10 @@ export type StripeCustomers = {
 export type StripePaymentIntent = Pick<Stripe.PaymentIntent, "id" | "status" | "amount" | "amount_received" | "currency" | "metadata" | "last_payment_error">;
 export type StripeCheckoutSession = Pick<Stripe.Checkout.Session, "id" | "url" | "status" | "payment_intent" | "metadata">;
 export type StripeRefund = Pick<Stripe.Refund, "id" | "status" | "amount" | "currency" | "metadata" | "failure_reason">;
+/** balance_transactions: the funds Stripe withdrew (negative) and reinstated (positive) for this dispute; the fee is separate. */
+export type StripeDispute = Pick<Stripe.Dispute, "id" | "status" | "reason" | "amount" | "currency" | "payment_intent" | "is_charge_refundable"> & {
+  balance_transactions: Pick<Stripe.BalanceTransaction, "amount">[];
+};
 
 export type StripeGateway = StripeCustomers & {
   checkout: {
@@ -31,6 +35,12 @@ export type StripeGateway = StripeCustomers & {
   refunds: {
     create(params: Stripe.RefundCreateParams, options: Stripe.RequestOptions): Promise<StripeRefund>;
     retrieve(id: string): Promise<StripeRefund>;
+  };
+  disputes: {
+    retrieve(id: string): Promise<StripeDispute>;
+    list(params: Stripe.DisputeListParams): Promise<{ data: StripeDispute[] }>;
+    update(id: string, params: Stripe.DisputeUpdateParams, options: Stripe.RequestOptions): Promise<StripeDispute>;
+    close(id: string, params: Stripe.DisputeCloseParams | undefined, options: Stripe.RequestOptions): Promise<StripeDispute>;
   };
 };
 

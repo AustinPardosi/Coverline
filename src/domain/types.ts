@@ -9,7 +9,9 @@ export type LedgerType =
   | "return_premium"
   | "payment"
   | "refund"
-  | "refund_reversal";
+  | "refund_reversal"
+  | "dispute" // the card issuer took a payment back (Stripe withdrew the funds): the customer owes it again
+  | "dispute_reversal"; // the dispute was won and the funds came back: mirrors the dispute line
 export type PaymentStatus = "open" | "pending" | "succeeded" | "failed" | "canceled";
 export type RefundStatus = "pending" | "succeeded" | "failed" | "canceled";
 
@@ -62,6 +64,7 @@ export interface Payment {
   displayId: string;
   amountCents: Cents;
   status: PaymentStatus;
+  refundable?: boolean; // false once a dispute makes Stripe refuse refunds on its charge (the dispute's is_charge_refundable)
 }
 
 export interface Refund {

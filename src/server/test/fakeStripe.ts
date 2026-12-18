@@ -1,12 +1,13 @@
 // An in-memory Stripe for service tests: records every call and keeps the objects it "created".
 import type Stripe from "stripe";
-import type { StripeCheckoutSession, StripeGateway, StripePaymentIntent, StripeRefund } from "@/server/integrations/stripe";
+import type { StripeCheckoutSession, StripeDispute, StripeGateway, StripePaymentIntent, StripeRefund } from "@/server/integrations/stripe";
 
 export function fakeStripe({ down = false } = {}) {
   const calls: { method: string; params: unknown; options?: unknown }[] = [];
   const sessions = new Map<string, StripeCheckoutSession>();
   const intents = new Map<string, StripePaymentIntent>();
   const refunds = new Map<string, StripeRefund>();
+  const disputes = new Map<string, StripeDispute>();
   const sessionAmounts = new Map<string, number>();
   let refundAnswer: "succeeded" | "pending" | "down" | "refused" = "succeeded";
   let cancelRefused = false;
@@ -46,10 +47,10 @@ export function fakeStripe({ down = false } = {}) {
       async retrieve(id: string) {
         return found(intents, id);
       },
-      /** Server-confirmed: the test card (pm_card_visa) succeeds at once; every test bank token starts out `processing`. */
+      /** Server-confirmed: a test card succeeds at once (pm_card_createDispute is then disputed at once); every test bank token starts out `processing`. */
       async create(params: Stripe.PaymentIntentCreateParams, options: Stripe.RequestOptions) {
         calls.push({ method: "paymentIntents.create", params, options });
-        const card = params.payment_method === "pm_card_visa";
+        const card = params.payment_method === "pm_card_visa" || params.payment_method === "pm_card_createDispute";
         const intent: StripePaymentIntent = {
           id: `pi_test_${intents.size + 1}`,
           status: card ? "succeeded" : "processing",
@@ -60,6 +61,7 @@ export function fakeStripe({ down = false } = {}) {
           last_payment_error: null,
         };
         intents.set(intent.id, intent);
+        if (params.payment_method === "pm_card_createDispute") fake.disputePayment(intent.id);
         return intent;
       },
       async cancel(id: string, params: Stripe.PaymentIntentCancelParams | undefined, options: Stripe.RequestOptions) {
@@ -93,6 +95,28 @@ export function fakeStripe({ down = false } = {}) {
         return found(refunds, id);
       },
     },
+    disputes: {
+      async retrieve(id: string) {
+        return found(disputes, id);
+      },
+      async list(params: Stripe.DisputeListParams) {
+        return { data: [...disputes.values()].filter((d) => !params.payment_intent || d.payment_intent === params.payment_intent) };
+      },
+      /** Evidence submitted (`submit: true`): the dispute goes under review; the outcome arrives later (see disputePayment). */
+      async update(id: string, params: Stripe.DisputeUpdateParams, options: Stripe.RequestOptions) {
+        calls.push({ method: "disputes.update", params: { id, ...params }, options });
+        const dispute: StripeDispute = { ...found(disputes, id), status: "under_review" };
+        disputes.set(id, dispute);
+        return dispute;
+      },
+      /** Accepting the dispute closes it as lost: the funds stay with the cardholder. */
+      async close(id: string, params: Stripe.DisputeCloseParams | undefined, options: Stripe.RequestOptions) {
+        calls.push({ method: "disputes.close", params: { id, ...params }, options });
+        const dispute: StripeDispute = { ...found(disputes, id), status: "lost" };
+        disputes.set(id, dispute);
+        return dispute;
+      },
+    },
 
     /** Stripe answers every PaymentIntent cancel with a 400: a bank debit already sent to the bank can't be cancelled (seen on the real sandbox, message and its request-ID prefix included). */
     refuseCancels() {
@@ -106,6 +130,30 @@ export function fakeStripe({ down = false } = {}) {
     /** What Stripe reports later about a refund, e.g. card 5126: `succeeded`, then `failed` a few minutes on. */
     settleRefund(id: string, status: "succeeded" | "failed" | "canceled", failure_reason?: string) {
       refunds.set(id, { ...found(refunds, id), status, ...(failure_reason && { failure_reason }) });
+    },
+
+    /**
+     * What Stripe reports about a card dispute on a PaymentIntent, as it moves: an inquiry withdraws nothing,
+     * a dispute withdraws the amount (the $15.00 fee is a separate field Coverline ignores), a won one reinstates it.
+     */
+    disputePayment(
+      intentId: string,
+      { status = "needs_response", reason = "fraudulent", withdrawn = status.startsWith("warning") ? 0 : found(intents, intentId).amount, reinstated = status === "won" ? withdrawn : 0 }:
+        { status?: Stripe.Dispute.Status; reason?: string; withdrawn?: number; reinstated?: number } = {},
+    ) {
+      const existing = [...disputes.values()].find((d) => d.payment_intent === intentId);
+      const dispute: StripeDispute = {
+        id: existing?.id ?? `du_test_${disputes.size + 1}`,
+        status,
+        reason,
+        amount: found(intents, intentId).amount,
+        currency: "usd",
+        payment_intent: intentId,
+        is_charge_refundable: withdrawn === 0,
+        balance_transactions: [...(withdrawn ? [{ amount: -withdrawn }] : []), ...(reinstated ? [{ amount: reinstated }] : [])],
+      };
+      disputes.set(dispute.id, dispute);
+      return dispute;
     },
 
     /** What Stripe does when the customer pays in Checkout: the session completes with a PaymentIntent. */

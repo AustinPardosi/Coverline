@@ -9,7 +9,7 @@ import { users } from "@/server/db/schema";
 import { truncateAll } from "@/server/db/truncate";
 import type { StripePaymentIntent } from "@/server/integrations/stripe";
 import { handleStripeEvent, listIntegrationEvents, replayEvent } from "@/server/services/eventService";
-import { cancelPendingPayment, getReturnedPayment, startBankPayment, startCardPayment } from "@/server/services/paymentService";
+import { acceptDispute, cancelPendingPayment, getReturnedPayment, startBankPayment, startCardPayment, submitDisputeEvidence } from "@/server/services/paymentService";
 import { getPolicyWorkspace, issuePolicy } from "@/server/services/policyService";
 import { fakeStripe, stripeEvent } from "@/server/test/fakeStripe";
 
@@ -230,6 +230,114 @@ async function payByBank(testOutcome: "success" | "processing" | "insufficient_f
   const { paymentId, status } = await startBankPayment({ policyId, customerId, testOutcome }, { stripe, request: REQUEST });
   return { stripe, paymentId, status, intentId: [...stripe.intents.keys()].at(-1)! };
 }
+
+describe("card disputes: the card issuer takes a payment back", () => {
+  /** PAY-000001 paid by card in full ($3,650.00), balance $0.00. */
+  async function paid() {
+    const { stripe, paymentId, sessionId } = await checkout();
+    const intent = stripe.pay(sessionId);
+    await handleStripeEvent(stripeEvent("evt_paid", "payment_intent.succeeded", intent.id), { stripe });
+    return { stripe, paymentId, intentId: intent.id };
+  }
+  const disputeLines = async () => (await workspace()).statement.filter((r) => r.type === "dispute" || r.type === "dispute_reversal");
+
+  it("funds withdrawn: +$3,650.00 dispute line, $3,650.00 due again, the payment marked disputed and no longer refundable", async () => {
+    const { stripe, paymentId, intentId } = await paid();
+    const dispute = stripe.disputePayment(intentId);
+
+    expect(await handleStripeEvent(stripeEvent("evt_d1", "charge.dispute.funds_withdrawn", dispute.id), { stripe })).toEqual({ status: 200, outcome: "processed" });
+
+    const ws = await workspace();
+    expect(ws.balanceCents).toBe(365000);
+    expect(ws.payments[0]).toMatchObject({ id: paymentId, status: "succeeded", stripeDisputeId: dispute.id, disputeStatus: "needs_response", disputeReason: "fraudulent", refundable: false });
+    expect(await disputeLines()).toMatchObject([
+      { displayId: "L-000003", type: "dispute", amountCents: 365000, balanceCents: 365000, paymentId, description: "Payment PAY-000001 disputed by the cardholder (fraudulent), so it is due again" },
+    ]);
+    expect(await listIntegrationEvents()).toContainEqual(expect.objectContaining({ externalId: "evt_d1", outcome: "processed", paymentId }));
+  });
+
+  it("created and funds_withdrawn both arrive: one dispute line; the second finds it already applied", async () => {
+    const { stripe, intentId } = await paid();
+    const dispute = stripe.disputePayment(intentId);
+
+    await handleStripeEvent(stripeEvent("evt_d1", "charge.dispute.created", dispute.id), { stripe });
+    expect(await handleStripeEvent(stripeEvent("evt_d2", "charge.dispute.funds_withdrawn", dispute.id), { stripe })).toEqual({ status: 200, outcome: "already_applied" });
+
+    expect(await disputeLines()).toHaveLength(1);
+  });
+
+  it("won: the funds come back as the mirror −$3,650.00 dispute reversal, balance $0.00, whichever event arrives first", async () => {
+    const { stripe, intentId } = await paid();
+    const dispute = stripe.disputePayment(intentId);
+    await handleStripeEvent(stripeEvent("evt_d1", "charge.dispute.created", dispute.id), { stripe });
+    stripe.disputePayment(intentId, { status: "won" });
+
+    await handleStripeEvent(stripeEvent("evt_d2", "charge.dispute.closed", dispute.id), { stripe }); // before funds_reinstated
+    expect(await handleStripeEvent(stripeEvent("evt_d3", "charge.dispute.funds_reinstated", dispute.id), { stripe })).toEqual({ status: 200, outcome: "already_applied" });
+
+    const ws = await workspace();
+    expect(ws.balanceCents).toBe(0);
+    expect(ws.payments[0].disputeStatus).toBe("won");
+    const [line, reversal] = await disputeLines();
+    expect(reversal).toMatchObject({ displayId: "L-000004", type: "dispute_reversal", amountCents: -365000, reversesEntryId: line.id, description: "Dispute on PAY-000001 won, so the payment counts again" });
+    expect(line.reversedByDisplayId).toBe("L-000004");
+  });
+
+  it("an inquiry withdraws nothing: the status is recorded and no line posts", async () => {
+    const { stripe, intentId } = await paid();
+    const dispute = stripe.disputePayment(intentId, { status: "warning_needs_response" });
+
+    expect(await handleStripeEvent(stripeEvent("evt_d1", "charge.dispute.created", dispute.id), { stripe })).toEqual({ status: 200, outcome: "processed" });
+
+    expect((await workspace()).payments[0]).toMatchObject({ disputeStatus: "warning_needs_response", refundable: true });
+    expect(await disputeLines()).toEqual([]);
+  });
+
+  it("Submit evidence sends the broker's text to Stripe with submit: true and the payment's own key; the dispute is under review", async () => {
+    const { stripe, paymentId, intentId } = await paid();
+    const dispute = stripe.disputePayment(intentId);
+    await handleStripeEvent(stripeEvent("evt_d1", "charge.dispute.funds_withdrawn", dispute.id), { stripe });
+
+    await submitDisputeEvidence(paymentId, { text: "Policy CVL-2027-000001 was issued and is in force; declarations DOC-000001." }, { stripe });
+
+    expect(stripe.calls.at(-1)).toEqual({
+      method: "disputes.update",
+      params: { id: dispute.id, evidence: { uncategorized_text: "Policy CVL-2027-000001 was issued and is in force; declarations DOC-000001." }, submit: true },
+      options: { idempotencyKey: `PAY-000001:dispute-evidence:${paymentId}` },
+    });
+    expect((await workspace()).payments[0].disputeStatus).toBe("under_review");
+    expect(await listIntegrationEvents({ direction: "outbound" })).toContainEqual(
+      expect.objectContaining({ type: "POST /v1/disputes/:id", externalId: `PAY-000001:dispute-evidence:${paymentId}`, outcome: "processed", paymentId }),
+    );
+  });
+
+  it("Accept closes the dispute in Stripe as lost: the dispute line stays and the $3,650.00 stays due", async () => {
+    const { stripe, paymentId, intentId } = await paid();
+    const dispute = stripe.disputePayment(intentId);
+    await handleStripeEvent(stripeEvent("evt_d1", "charge.dispute.funds_withdrawn", dispute.id), { stripe });
+
+    await acceptDispute(paymentId, { stripe });
+
+    expect(stripe.calls.at(-1)).toMatchObject({ method: "disputes.close", params: { id: dispute.id }, options: { idempotencyKey: `PAY-000001:dispute-close:${paymentId}` } });
+    const ws = await workspace();
+    expect(ws.payments[0].disputeStatus).toBe("lost");
+    expect(ws.balanceCents).toBe(365000);
+  });
+
+  it("refuses evidence or accepting when the payment has no dispute waiting for a response", async () => {
+    const { stripe, paymentId } = await paid();
+    await expect(submitDisputeEvidence(paymentId, { text: "Evidence" }, { stripe })).rejects.toThrow(NotFoundError);
+    await expect(acceptDispute(paymentId, { stripe })).rejects.toThrow(NotFoundError);
+  });
+
+  it("a dispute on a payment this database does not have is ignored_unknown with a 200", async () => {
+    const stripe = fakeStripe();
+    const intent = await stripe.paymentIntents.create({ amount: 1000, currency: "usd", payment_method: "pm_card_visa" }, {});
+    const dispute = stripe.disputePayment(intent.id);
+
+    expect(await handleStripeEvent(stripeEvent("evt_d1", "charge.dispute.created", dispute.id), { stripe })).toEqual({ status: 200, outcome: "ignored_unknown" });
+  });
+});
 
 describe("startBankPayment", () => {
   it("creates and confirms a PaymentIntent exactly as specified and applies Stripe's answer at once: pending", async () => {
