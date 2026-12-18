@@ -1,5 +1,5 @@
 // UI-edge formatting. Money stays integer cents until here; dates stay 'YYYY-MM-DD' strings.
-import { SHORT_RATE } from "@/domain/rating";
+import { type rate, SHORT_RATE } from "@/domain/rating";
 import type { Calc } from "@/domain/types";
 
 /** A policy transaction's type as the broker reads it (timeline, trace drawer). */
@@ -64,6 +64,14 @@ export function formatFormula(calc: Calc, type?: string): string {
     return type === "premium_reversal" ? returned : `−(${returned})`; // a reinstatement reverses a return premium
   }
   return type === "premium_reversal" ? `−(${earned})` : earned;
+}
+
+/** One rating worksheet line: "$2,500,000 ÷ $1,000 × $1.46 × 150% = $5,475.00", and the minimum when it applies. */
+export function formatRating(r: ReturnType<typeof rate>): string {
+  const revenue = formatMoney(r.revenueCents).replace(/\.00$/, "");
+  const factor = r.factorPercent === 100 ? "" : ` × ${r.factorPercent}%`;
+  const rated = `${revenue} ÷ $1,000 × ${formatMoney(r.ratePerThousandCents)}${factor} = ${formatMoney(r.ratedCents)}`;
+  return r.ratedCents < r.minimumCents ? `${rated}, minimum ${formatMoney(r.minimumCents)} applies` : rated;
 }
 
 /** A Stripe test-mode object in the dashboard. Stripe redirects /test/... to the signed-in sandbox (checked 2026-12-18). */

@@ -4,7 +4,7 @@
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { AiUnavailableError, NotFoundError, PolicyNotActiveError } from "@/domain/errors";
-import { GL_LIMITS, RATING_V1, type GlLimit } from "@/domain/rating";
+import { GL_LIMITS, RATING, type GlLimit } from "@/domain/rating";
 import { formatDate, formatMoney } from "@/lib/format";
 import { db } from "@/server/db/client";
 import { getOpenChangeRequest, resolveChangeRequest } from "./changeRequestService";
@@ -127,7 +127,7 @@ function refusal(r: Reply, note: string, ws: PolicyWorkspace): string | undefine
   }
   if (r.action === "add_coverage") {
     if (!r.coverage) return "the note names no coverage";
-    if (live.some((c) => c.code === r.coverage)) return `${RATING_V1[r.coverage].name} is already on the policy`;
+    if (live.some((c) => c.code === r.coverage)) return `${RATING[r.coverage].name} is already on the policy`;
   }
   return undefined;
 }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { formatDate, formatFormula, formatMoney, stripeDashboardUrl } from "../format";
+import { rate } from "@/domain/rating";
+import { formatDate, formatFormula, formatMoney, formatRating, stripeDashboardUrl } from "../format";
 
 describe("formatMoney: integer cents to dollars, at the UI edge", () => {
   it.each([
@@ -50,5 +51,24 @@ describe("stripeDashboardUrl: test-mode links that open in the signed-in sandbox
     ["cus_VpO96DL9od3hgJ", "https://dashboard.stripe.com/test/customers/cus_VpO96DL9od3hgJ"],
   ])("%s", (id, url) => {
     expect(stripeDashboardUrl(id)).toBe(url);
+  });
+});
+
+describe("formatRating: the rating worksheet line, revenue to annual premium", () => {
+  it("revenue ÷ $1,000 × the rate", () => {
+    expect(formatRating(rate("GL", 250_000_000))).toBe("$2,500,000 ÷ $1,000 × $1.46 = $3,650.00");
+    expect(formatRating(rate("CYBER", 250_000_000))).toBe("$2,500,000 ÷ $1,000 × $0.73 = $1,825.00");
+  });
+
+  it("the $2M/$4M limits add their factor", () => {
+    expect(formatRating(rate("GL", 250_000_000, "2M/4M"))).toBe("$2,500,000 ÷ $1,000 × $1.46 × 150% = $5,475.00");
+  });
+
+  it("says when the minimum premium applies", () => {
+    expect(formatRating(rate("GL", 30_000_000))).toBe("$300,000 ÷ $1,000 × $1.46 = $438.00, minimum $1,000.00 applies");
+  });
+
+  it("keeps revenue cents when there are any", () => {
+    expect(formatRating(rate("GL", 25_050))).toBe("$250.50 ÷ $1,000 × $1.46 = $0.37, minimum $1,000.00 applies");
   });
 });

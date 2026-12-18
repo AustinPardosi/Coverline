@@ -1,8 +1,9 @@
 // The trace drawer and "Why this amount?": every statement line explained from its calc, its description and the records behind it.
 // The broker gets IDs, Stripe and Mailtrap references; the policyholder gets the same numbers in plain words.
 import { proRata } from "@/domain/money";
-import { SHORT_RATE } from "@/domain/rating";
-import { formatDate, formatFormula, formatMoment, formatMoney, shortLimit, TRANSACTION_LABEL, WHAT_HAPPENED } from "@/lib/format";
+import { glLimitOf, rate, SHORT_RATE } from "@/domain/rating";
+import type { Cents, CoverageCode } from "@/domain/types";
+import { formatDate, formatFormula, formatMoment, formatMoney, formatRating, shortLimit, TRANSACTION_LABEL, WHAT_HAPPENED } from "@/lib/format";
 import type { PolicyWorkspace } from "./policyService";
 
 export type Audience = "broker" | "policyholder";
@@ -48,12 +49,14 @@ export function traceStatement(ws: PolicyWorkspace, audience: Audience): Trace[]
     let title = line.description;
     let sentence = line.description;
     let formula: string | null = null;
+    let rated: string | null = null;
     switch (line.type) {
       case "premium_charge":
         if (!c) break;
         title = `${name} premium`;
         sentence = `${name} from ${formatDate(c.from)} to ${formatDate(c.to)} is ${c.coveredDays} days of a ${c.termDays}-day term.`;
         formula = `${formatFormula(c)} = ${formatMoney(amount)}`;
+        rated = coverage ? ratedOnRevenue(coverage, ws.policy.annualRevenueCents, c.annualPremiumCents) : null;
         break;
       case "premium_reversal":
         if (!c) break;
@@ -112,6 +115,7 @@ export function traceStatement(ws: PolicyWorkspace, audience: Audience): Trace[]
       ? [
           { label: "Caused by", value: causedBy() },
           { label: "Effective", value: effective },
+          { label: "Rated on revenue", value: rated },
           { label: "By", value: txn?.actorName },
           { label: "Reason", value: txn?.reason },
           { label: "Linked lines", value: linked().join(" · ") },
@@ -121,6 +125,7 @@ export function traceStatement(ws: PolicyWorkspace, audience: Audience): Trace[]
       : [
           { label: "What happened", value: txn && WHAT_HAPPENED[txn.type] },
           { label: "Effective", value: effective },
+          { label: "Rated on revenue", value: rated },
           { label: "Reason", value: txn?.reason },
         ];
 
@@ -169,4 +174,10 @@ export function traceStatement(ws: PolicyWorkspace, audience: Audience): Trace[]
       return parts;
     }
   });
+}
+
+/** The worksheet line behind a charge's annual premium; null if today's rating would not give the premium on the row. */
+function ratedOnRevenue(coverage: { code: CoverageCode; limitLabel: string }, revenueCents: Cents, annualPremiumCents: Cents): string | null {
+  const r = rate(coverage.code, revenueCents, glLimitOf(coverage.limitLabel));
+  return r.annualCents === annualPremiumCents ? formatRating(r) : null;
 }

@@ -9,7 +9,8 @@ export type DeclarationsProps = {
   termStart: IsoDate;
   termEnd: IsoDate;
   termDays: number;
-  coverages: { name: string; limitLabel: string; effectiveDate: IsoDate; endDate: IsoDate; annualPremiumCents: Cents; chargedCents: Cents; coveredDays: number }[];
+  revenueCents: Cents; // the rating basis
+  coverages: { name: string; limitLabel: string; effectiveDate: IsoDate; endDate: IsoDate; annualPremiumCents: Cents; chargedCents: Cents; coveredDays: number; rating: string }[];
   totalCents: Cents;
 };
 
@@ -49,6 +50,13 @@ export function Declarations(p: DeclarationsProps) {
         <View style={s.total}>
           <Text>{`Total premium ${money(p.totalCents)}`}</Text>
         </View>
+      </Section>
+
+      <Section label="How the annual premium is rated">
+        <Text>{`Rated on annual revenue of ${money(p.revenueCents).replace(/\.00$/, "")}, per $1,000 of revenue:`}</Text>
+        {p.coverages.map((c) => (
+          <Text key={c.name}>{`${c.name}: ${c.rating}`}</Text>
+        ))}
       </Section>
 
       <Section label="How the premium is worked out">

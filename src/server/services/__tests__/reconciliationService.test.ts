@@ -1,5 +1,6 @@
 // Service seam: real Postgres, fake Stripe. A missed webhook is a Stripe object that moved on while our
 // row did not; reconciliation finds it and repairs it with the same apply functions the webhook uses.
+import { DEMO_REVENUE_CENTS } from "@/domain/rating";
 import { hash } from "bcryptjs";
 import { beforeEach, describe, expect, it } from "vitest";
 import { DEMO_PASSWORD } from "@/lib/demo";
@@ -36,7 +37,7 @@ beforeEach(async () => {
   brokerId = broker.id;
   stripe = fakeStripe();
   ({ policyId } = await issuePolicy(
-    { customer: { legalName: "Newco Robotics Inc.", email: "founder@newco.test" }, termStartDate: "2027-01-01", includeCyber: false, expectedNetCents: 365000 },
+    { customer: { legalName: "Newco Robotics Inc.", email: "founder@newco.test" }, termStartDate: "2027-01-01", annualRevenueCents: DEMO_REVENUE_CENTS, includeCyber: false, expectedNetCents: 365000 },
     brokerId,
     { stripe },
   ));

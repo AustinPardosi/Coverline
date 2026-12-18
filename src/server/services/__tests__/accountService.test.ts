@@ -1,4 +1,5 @@
 // Service seam: real Postgres, fake Stripe. The policyholder's home: one card per policy of their own customer.
+import { DEMO_REVENUE_CENTS } from "@/domain/rating";
 import { beforeEach, describe, expect, it } from "vitest";
 import { db } from "@/server/db/client";
 import { truncateAll } from "@/server/db/truncate";
@@ -53,7 +54,7 @@ describe("listPolicyholderPolicies", () => {
 
   it("lists only the customer's own policies", async () => {
     const { policyId: newcoPolicy } = await issuePolicy(
-      { customer: { legalName: "Newco Robotics Inc.", email: "founder@newco.test" }, termStartDate: "2027-01-01", includeCyber: false, expectedNetCents: 365000 },
+      { customer: { legalName: "Newco Robotics Inc.", email: "founder@newco.test" }, termStartDate: "2027-01-01", annualRevenueCents: DEMO_REVENUE_CENTS, includeCyber: false, expectedNetCents: 365000 },
       brokerId,
       { stripe, email: false },
     );

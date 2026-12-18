@@ -2,10 +2,10 @@ import { hash } from "bcryptjs";
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { buildStatement, payableNowCents, planAddCoverage, planCancellation, planCorrection, planIssue, planLimitChange, planRefundAllocation, planReinstatement, planRemoveCoverage, planRenewal, refundableCreditCents } from "@/domain/engine";
 import { AlreadyRenewedError, EmailTakenError, NotFoundError, PolicyChangedError } from "@/domain/errors";
-import { GL_LIMITS, type GlLimit, RATING_V1 } from "@/domain/rating";
+import { GL_LIMITS, glLimitOf, type GlLimit, rate, RATING } from "@/domain/rating";
 import type { Calc, CancellationBasis, Cents, CoverageCode, IsoDate, LedgerType, Plan, PolicyState } from "@/domain/types";
 import { DEMO_PASSWORD } from "@/lib/demo";
-import { formatDate } from "@/lib/format";
+import { formatDate, formatRating } from "@/lib/format";
 import { db } from "@/server/db/client";
 import { aiSuggestions, coverages, customers, documents, emailMessages, ledgerEntries, payments, policies, policyTransactions, refunds, users } from "@/server/db/schema";
 import { getStripe, type StripeCustomers, type StripeGateway } from "@/server/integrations/stripe";
@@ -32,6 +32,7 @@ export type IssuePolicyInput = {
   };
   termStartDate: IsoDate;
   includeCyber: boolean;
+  annualRevenueCents: Cents; // the insured's annual revenue: what RATING_V2 rates
   expectedNetCents: Cents; // the premium the broker saw in the preview
 };
 
@@ -86,7 +87,7 @@ export async function issuePolicy(input: IssuePolicyInput, actorUserId: string, 
   return { policyId };
 }
 
-type T1Input = { termStartDate: IsoDate; includeCyber: boolean; expectedNetCents: Cents };
+type T1Input = { termStartDate: IsoDate; includeCyber: boolean; annualRevenueCents: Cents; expectedNetCents: Cents };
 
 /** T1 for a customer that already exists (the scenario policy for Acme Robotics); otherwise the same as issuePolicy. */
 export async function issuePolicyForCustomer(customerId: string, input: T1Input, actorUserId: string, deps: { stripe?: StripeCustomers } & EmailDeps = {}) {
@@ -103,7 +104,7 @@ export async function issuePolicyForCustomer(customerId: string, input: T1Input,
 
 /** Validate before taking display-ID numbers: sequences never roll back. */
 function planT1(input: T1Input) {
-  const plan = planIssue({ termStart: input.termStartDate, includeCyber: input.includeCyber });
+  const plan = planIssue({ termStart: input.termStartDate, includeCyber: input.includeCyber, annualRevenueCents: input.annualRevenueCents });
   if (plan.netCents !== input.expectedNetCents) throw new PolicyChangedError();
   return plan;
 }
@@ -113,7 +114,7 @@ async function writeT1(
   tx: Tx,
   customer: typeof customers.$inferSelect,
   plan: ReturnType<typeof planIssue>,
-  input: { termStartDate: IsoDate } & Record<string, unknown>, // kept on T1 as what the broker submitted
+  input: { termStartDate: IsoDate; annualRevenueCents: Cents } & Record<string, unknown>, // kept on T1 as what the broker submitted
   actorUserId: string,
   deps: EmailDeps,
   renewal?: { of: { id: string; policyNumber: string }; reason: string },
@@ -126,6 +127,7 @@ async function writeT1(
       termStartDate: input.termStartDate,
       termEndDate: plan.termEnd,
       termDays: plan.termDays,
+      annualRevenueCents: input.annualRevenueCents,
       renewalOfPolicyId: renewal?.of.id,
     })
     .returning({ id: policies.id, policyNumber: policies.policyNumber });
@@ -150,9 +152,11 @@ async function writeT1(
     termStart: input.termStartDate,
     termEnd: plan.termEnd,
     termDays: plan.termDays,
+    revenueCents: input.annualRevenueCents,
     coverages: plan.newCoverages.map((c) => {
       const charge = plan.entries.find((e) => e.coverageRef === c.ref)!;
-      return { ...c, name: RATING_V1[c.code].name, chargedCents: charge.amountCents, coveredDays: charge.calc.coveredDays };
+      const rating = formatRating(rate(c.code, input.annualRevenueCents, glLimitOf(c.limitLabel)));
+      return { ...c, name: RATING[c.code].name, chargedCents: charge.amountCents, coveredDays: charge.calc.coveredDays, rating };
     }),
     totalCents: plan.netCents,
   });
@@ -191,7 +195,7 @@ export async function loadState(q: typeof db | Tx, policyId: string) {
     customerId: policy.customerId,
     cancelEffectiveDate: policy.cancelEffectiveDate,
     customer: { legalName, email, addressLine1, city, state, postalCode }, // the insured, for documents and their emails
-    policy: { id: policy.id, status: policy.status, termStart: policy.termStartDate, termEnd: policy.termEndDate, termDays: policy.termDays },
+    policy: { id: policy.id, status: policy.status, termStart: policy.termStartDate, termEnd: policy.termEndDate, termDays: policy.termDays, annualRevenueCents: policy.annualRevenueCents },
     coverages: coverageRows.map(({ id, code, limitLabel, annualPremiumCents, ratingVersion, effectiveDate, endDate }) => ({
       id,
       code,
@@ -304,7 +308,7 @@ export async function addCoverage(policyId: string, input: AddCoverageInput & { 
     plan: (state) => ({ plan: planAddCoverage(state, input) }),
     change: (_, plan) => {
       const added = plan.newCoverages[0];
-      return `${RATING_V1[added.code].name} added from ${formatDate(added.effectiveDate)} to ${formatDate(added.endDate)}, limit ${added.limitLabel}.`;
+      return `${RATING[added.code].name} added from ${formatDate(added.effectiveDate)} to ${formatDate(added.endDate)}, limit ${added.limitLabel}.`;
     },
   });
 }
@@ -348,7 +352,7 @@ export async function correctEffectiveDate(policyId: string, input: CorrectionIn
     },
     change: (state) => {
       const old = state.coverages.find((c) => c.id === input.coverageId)!;
-      return `${RATING_V1[old.code].name}'s effective date is corrected from ${formatDate(old.effectiveDate)} to ${formatDate(input.newEffectiveDate)}. Its charge is reversed and re-rated from the new date.`;
+      return `${RATING[old.code].name}'s effective date is corrected from ${formatDate(old.effectiveDate)} to ${formatDate(input.newEffectiveDate)}. Its charge is reversed and re-rated from the new date.`;
     },
   });
 }
@@ -389,7 +393,7 @@ export async function removeCoverage(policyId: string, input: RemoveCoverageInpu
     effectiveDate: input.effectiveDate,
     plan: (state) => ({ plan: planRemoveCoverage(state, input) }),
     change: (_, plan) => {
-      const { name } = RATING_V1[input.code];
+      const { name } = RATING[input.code];
       const kept = plan.newCoverages[0];
       return kept
         ? `${name} is removed from ${formatDate(input.effectiveDate)}. Its charge is reversed and re-billed for the days it was in force, ${formatDate(kept.effectiveDate)} to ${formatDate(kept.endDate)}.`
@@ -416,7 +420,7 @@ export async function reinstatePolicy(policyId: string, input: { reason: string;
     plan: (state) => ({ plan: planReinstatement(state) }),
     apply: (tx) => tx.update(policies).set({ status: "active", cancelEffectiveDate: null }).where(eq(policies.id, policyId)),
     change: (state, plan) => {
-      const back = plan.newCoverages.map((c) => `${RATING_V1[c.code].name} ${formatDate(c.effectiveDate)} to ${formatDate(c.endDate)}`).join(", ");
+      const back = plan.newCoverages.map((c) => `${RATING[c.code].name} ${formatDate(c.effectiveDate)} to ${formatDate(c.endDate)}`).join(", ");
       return `The cancellation effective ${formatDate(state.cancelEffectiveDate!)} is undone and the policy is active again: ${back}. The premium it returned is charged again.`;
     },
   });
@@ -448,7 +452,7 @@ export async function renewPolicy(policyId: string, input: { reason: string; exp
     if (plan.netCents !== input.expectedNetCents) throw new PolicyChangedError();
     const [customer] = await tx.select().from(customers).where(eq(customers.id, state.customerId));
     const of = { id: policyId, policyNumber: state.policyNumber };
-    return writeT1(tx, customer, plan, { termStartDate: plan.termStart, ...input }, actorUserId, deps, { of, reason: input.reason });
+    return writeT1(tx, customer, plan, { termStartDate: plan.termStart, annualRevenueCents: state.policy.annualRevenueCents, ...input }, actorUserId, deps, { of, reason: input.reason });
   });
   await sendQueuedEmail(renewed.emailId, deps);
   return { policyId: renewed.policyId, policyNumber: renewed.policyNumber };
@@ -568,6 +572,7 @@ export async function getPolicyWorkspace(policyId: string) {
       termStart: policy.termStartDate,
       termEnd: policy.termEndDate,
       termDays: policy.termDays,
+      annualRevenueCents: policy.annualRevenueCents,
       cancelEffectiveDate: policy.cancelEffectiveDate,
       renewalOf: renewalOf ?? null,
       renewedAs: renewedAs ?? null,
@@ -593,7 +598,7 @@ export async function getPolicyWorkspace(policyId: string) {
     coverages: coverageRows
       .map((c) => ({
         ...c,
-        name: RATING_V1[c.code].name,
+        name: RATING[c.code].name,
         createdBy: txn.get(c.createdByTransactionId)!.displayId,
         createdSeq: txn.get(c.createdByTransactionId)!.seq,
         supersededBy: c.supersededByTransactionId ? txn.get(c.supersededByTransactionId)!.displayId : null,

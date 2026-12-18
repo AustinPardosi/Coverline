@@ -1,4 +1,5 @@
 import { eq } from "drizzle-orm";
+import { DEMO_REVENUE_CENTS } from "@/domain/rating";
 import { NotFoundError } from "@/domain/errors";
 import { DEMO_POLICYHOLDER_EMAIL } from "@/lib/demo";
 import { db } from "@/server/db/client";
@@ -28,7 +29,7 @@ export async function createScenarioPolicy(actorUserId: string, deps: { stripe: 
   const pay = () => payByTestCard({ policyId, customerId: acme.id }, deps);
   const quiet = { email: false as const };
 
-  const { policyId } = await issuePolicyForCustomer(acme.id, { termStartDate: "2027-01-01", includeCyber: false, expectedNetCents: 365000 }, actorUserId, { ...deps, ...quiet });
+  const { policyId } = await issuePolicyForCustomer(acme.id, { termStartDate: "2027-01-01", includeCyber: false, annualRevenueCents: DEMO_REVENUE_CENTS, expectedNetCents: 365000 }, actorUserId, { ...deps, ...quiet });
   await pay();
   await addCoverage(policyId, { code: "CYBER", effectiveDate: "2027-03-01", reason: "Customer asked for Cyber", expectedNetCents: 153000 }, actorUserId, quiet);
   await pay();

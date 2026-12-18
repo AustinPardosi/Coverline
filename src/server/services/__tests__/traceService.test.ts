@@ -54,6 +54,7 @@ describe("traceStatement for the broker", () => {
       facts: [
         { label: "Caused by", value: "CVL-2027-000001-T3 · Correction: effective date" },
         { label: "Effective", value: recorded("Feb 22, 2027") },
+        { label: "Rated on revenue", value: "$2,500,000 ÷ $1,000 × $0.73 = $1,825.00" },
         { label: "By", value: "Jordan Lee" },
         { label: "Reason", value: "Start date was Feb 22 per signed application" },
         { label: "Linked lines", value: "Replaces L-000003 (reversed by L-000005)" },
@@ -188,6 +189,7 @@ describe("traceStatement for the policyholder (Why this amount?)", () => {
       facts: [
         { label: "What happened", value: "A start date on your policy was corrected" },
         { label: "Effective", value: recorded("Feb 22, 2027") },
+        { label: "Rated on revenue", value: "$2,500,000 ÷ $1,000 × $0.73 = $1,825.00" },
         { label: "Reason", value: "Start date was Feb 22 per signed application" },
       ],
       balanceBeforeCents: -153000,

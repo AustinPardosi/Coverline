@@ -1,4 +1,5 @@
 // Service seam: real Postgres (the Neon test branch), fake Stripe. Expected numbers from SPEC.
+import { DEMO_REVENUE_CENTS } from "@/domain/rating";
 import { hash } from "bcryptjs";
 import { beforeEach, describe, expect, it } from "vitest";
 import { AlreadyRenewedError, EmailTakenError, InvalidCoverageError, InvalidDateError, NotFoundError, PendingPaymentError, PolicyChangedError, PolicyNotActiveError, PolicyNotCancelledError, SameDateError } from "@/domain/errors";
@@ -18,10 +19,11 @@ import { pdfText } from "@/server/test/pdfText";
 import { traceStatement } from "@/server/services/traceService";
 import { statementAsRecorded } from "@/server/services/statementService";
 
-const newco = (overrides: { email?: string; includeCyber?: boolean; termStartDate?: string; expectedNetCents?: number } = {}) => ({
+const newco = (overrides: { email?: string; includeCyber?: boolean; termStartDate?: string; annualRevenueCents?: number; expectedNetCents?: number } = {}) => ({
   customer: { legalName: "Newco Robotics Inc.", email: overrides.email ?? "founder@newco.test", city: "Oakland", state: "CA" },
   termStartDate: overrides.termStartDate ?? "2027-01-01",
   includeCyber: overrides.includeCyber ?? true,
+  annualRevenueCents: overrides.annualRevenueCents ?? DEMO_REVENUE_CENTS,
   expectedNetCents: overrides.expectedNetCents ?? 547500,
 });
 
@@ -81,8 +83,20 @@ describe("issuePolicy (T1)", () => {
     });
   });
 
+  it("rates on the insured's revenue: $10,000,000 charges GL $14,600.00 and Cyber $7,300.00, and the renewal keeps that revenue", async () => {
+    const { policyId } = await issuePolicy(newco({ annualRevenueCents: 1_000_000_000, expectedNetCents: 2_190_000 }), brokerId, { stripe: fakeStripe() });
+    const ws = (await getPolicyWorkspace(policyId))!;
+
+    expect(ws.policy.annualRevenueCents).toBe(1_000_000_000);
+    expect(ws.coverages.map((c) => [c.code, c.annualPremiumCents])).toEqual([
+      ["GL", 1_460_000],
+      ["CYBER", 730_000],
+    ]);
+    expect((await previewRenewal(policyId)).lines.map((l) => l.calc.annualPremiumCents)).toEqual([1_460_000, 730_000]);
+  });
+
   it("the policy number takes the term start's year", async () => {
-    const { policyId } = await issuePolicy(newco({ termStartDate: "2028-03-15", includeCyber: false, expectedNetCents: 365000 }), brokerId, {
+    const { policyId } = await issuePolicy(newco({ termStartDate: "2028-03-15", annualRevenueCents: DEMO_REVENUE_CENTS, includeCyber: false, expectedNetCents: 365000 }), brokerId, {
       stripe: fakeStripe(),
     });
     expect((await getPolicyWorkspace(policyId))!.policy).toMatchObject({ policyNumber: "CVL-2028-000001", termEnd: "2029-03-15", termDays: 365 });

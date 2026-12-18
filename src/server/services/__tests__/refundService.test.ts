@@ -1,4 +1,5 @@
 // Service seam: real Postgres (the Neon test branch), fake Stripe. Expected numbers from SPEC.
+import { DEMO_REVENUE_CENTS } from "@/domain/rating";
 import { hash } from "bcryptjs";
 import { beforeEach, describe, expect, it } from "vitest";
 import { NotFoundError, PolicyChangedError, StripeUnavailableError } from "@/domain/errors";
@@ -32,7 +33,7 @@ beforeEach(async () => {
   ({ policyId } = await issuePolicy(
     {
       customer: { legalName: "Newco Robotics Inc.", email: "founder@newco.test", city: "Oakland", state: "CA" },
-      termStartDate: "2027-01-01",
+      termStartDate: "2027-01-01", annualRevenueCents: DEMO_REVENUE_CENTS,
       includeCyber: false,
       expectedNetCents: 365000,
     },

@@ -57,6 +57,13 @@
       "when": 1797549401117,
       "tag": "0007_change_requests",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797578640876,
+      "tag": "0008_annual_revenue",
+      "breakpoints": true
     }
   ]
 }

@@ -1,4 +1,5 @@
 // Service seam: real Postgres, fake Stripe, fake Mailtrap sandbox. Subjects and statuses from SPEC "Mailtrap Email Sandbox".
+import { DEMO_REVENUE_CENTS } from "@/domain/rating";
 import { hash } from "bcryptjs";
 import { beforeEach, describe, expect, it } from "vitest";
 import { DEMO_PASSWORD } from "@/lib/demo";
@@ -16,7 +17,7 @@ import { pdfText } from "@/server/test/pdfText";
 import { statementForViewer } from "@/server/services/statementService";
 
 const SUBJECT = "Your policy CVL-2027-000001 is active [CVL-2027-000001-T1]";
-const newco = { customer: { legalName: "Newco Robotics Inc.", email: "founder@newco.test", city: "Oakland", state: "CA" }, termStartDate: "2027-01-01", includeCyber: true, expectedNetCents: 547500 };
+const newco = { customer: { legalName: "Newco Robotics Inc.", email: "founder@newco.test", city: "Oakland", state: "CA" }, termStartDate: "2027-01-01", annualRevenueCents: DEMO_REVENUE_CENTS, includeCyber: true, expectedNetCents: 547500 };
 const broker = { role: "broker" as const, customerId: null };
 
 let brokerId: string;
@@ -57,6 +58,15 @@ describe("declarations at T1", () => {
     expect(await listIntegrationEvents({ provider: "mailtrap" })).toMatchObject([
       { direction: "outbound", type: "POST /api/send/5101991", externalId: "mt_1", outcome: "processed", link: { label: SUBJECT, policyId } },
     ]);
+  });
+
+  it("shows how each annual premium was rated from the insured's revenue, the minimum included", async () => {
+    const { policyId } = await issuePolicy({ ...newco, annualRevenueCents: 30_000_000, expectedNetCents: 175000 }, brokerId, { stripe: fakeStripe(), mailer: null });
+    const text = await pdfText((await getDocumentForViewer((await getPolicyWorkspace(policyId))!.documents[0].id, broker))!.pdf);
+
+    expect(text).toContain("Rated on annual revenue of $300,000");
+    expect(text).toContain("General Liability: $300,000 ÷ $1,000 × $1.46 = $438.00, minimum $1,000.00 applies");
+    expect(text).toContain("Cyber Liability: $300,000 ÷ $1,000 × $0.73 = $219.00, minimum $750.00 applies");
   });
 
   it("with no Mailtrap token nothing is sent: the email is failed with 'Mailtrap not configured' and the policy is still issued", async () => {

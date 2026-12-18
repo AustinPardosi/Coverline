@@ -1,4 +1,5 @@
 // Service seam: card payments and the Stripe webhook pipeline, on the Neon test branch with a fake Stripe.
+import { DEMO_REVENUE_CENTS } from "@/domain/rating";
 import { hash } from "bcryptjs";
 import { beforeEach, describe, expect, it } from "vitest";
 import { NotFoundError, NothingToPayError, StripeUnavailableError } from "@/domain/errors";
@@ -23,7 +24,7 @@ beforeEach(async () => {
     .values({ email: "broker@coverline.test", passwordHash: await hash(DEMO_PASSWORD, 4), role: "broker", name: "Jordan Lee" })
     .returning();
   const customer = { legalName: "Newco Robotics Inc.", email: "founder@newco.test" };
-  ({ policyId } = await issuePolicy({ customer, termStartDate: "2027-01-01", includeCyber: false, expectedNetCents: 365000 }, broker.id, { stripe: fakeStripe() }));
+  ({ policyId } = await issuePolicy({ customer, termStartDate: "2027-01-01", annualRevenueCents: DEMO_REVENUE_CENTS, includeCyber: false, expectedNetCents: 365000 }, broker.id, { stripe: fakeStripe() }));
   customerId = (await getPolicyWorkspace(policyId))!.customer.id;
 });
 

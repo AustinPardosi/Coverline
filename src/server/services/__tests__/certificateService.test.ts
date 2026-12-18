@@ -1,5 +1,6 @@
 // Service seam: real Postgres. A certificate of insurance is proof of coverage for a third party (a customer, a landlord):
 // it moves no money, so it is not a transaction. Its link lets the holder check later whether the policy still matches.
+import { DEMO_REVENUE_CENTS } from "@/domain/rating";
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { hash } from "bcryptjs";
@@ -15,7 +16,7 @@ import { fakeStripe } from "@/server/test/fakeStripe";
 import { pdfText } from "@/server/test/pdfText";
 
 const APP_URL = "https://coverline.test";
-const newco = { customer: { legalName: "Newco Robotics Inc.", email: "founder@newco.test", city: "Oakland", state: "CA" }, termStartDate: "2027-01-01", includeCyber: true, expectedNetCents: 547500 };
+const newco = { customer: { legalName: "Newco Robotics Inc.", email: "founder@newco.test", city: "Oakland", state: "CA" }, termStartDate: "2027-01-01", annualRevenueCents: DEMO_REVENUE_CENTS, includeCyber: true, expectedNetCents: 547500 };
 const bigco = { holderName: "BigCo Inc.", holderAddress: "1 Market St, San Francisco, CA 94105", description: "Master services agreement", additionalInsured: true };
 
 let broker: { userId: string; role: "broker"; customerId: null };

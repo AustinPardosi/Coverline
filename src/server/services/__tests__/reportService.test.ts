@@ -1,4 +1,5 @@
 // Service seam: real Postgres, fake Stripe. Expected numbers from the golden table (CLAUDE.md).
+import { DEMO_REVENUE_CENTS } from "@/domain/rating";
 import { hash } from "bcryptjs";
 import { beforeEach, describe, expect, it } from "vitest";
 import { InvalidDateError } from "@/domain/errors";
@@ -7,14 +8,14 @@ import { db } from "@/server/db/client";
 import { users } from "@/server/db/schema";
 import { truncateAll } from "@/server/db/truncate";
 import { addCoverage, cancelPolicy, correctEffectiveDate, getPolicyWorkspace, issuePolicy } from "@/server/services/policyService";
-import { bookSpan, commissionReport, earnedPremiumReport } from "@/server/services/reportService";
+import { bookSpan, commissionReport, earnedPremiumReport, journalReport } from "@/server/services/reportService";
 import { fakeStripe } from "@/server/test/fakeStripe";
 
 let brokerId: string;
 
 async function issue(legalName: string, email: string) {
   const { policyId } = await issuePolicy(
-    { customer: { legalName, email }, termStartDate: "2027-01-01", includeCyber: false, expectedNetCents: 365000 },
+    { customer: { legalName, email }, termStartDate: "2027-01-01", annualRevenueCents: DEMO_REVENUE_CENTS, includeCyber: false, expectedNetCents: 365000 },
     brokerId,
     { stripe: fakeStripe() },
   );
@@ -57,6 +58,36 @@ describe("earned premium report", () => {
     expect(await bookSpan()).toBeNull();
     await issue("Acme Robotics Inc.", "owner@acme.test");
     expect(await bookSpan()).toEqual({ start: "2027-01-01", end: "2028-01-01" });
+  });
+});
+
+describe("journal: the ledger as double entry", () => {
+  it("posts every line by its sign, then each policy's earning as of the date; the trial balance balances", async () => {
+    const acme = await issue("Acme Robotics Inc.", "owner@acme.test");
+    await addCoverage(acme, { code: "CYBER", effectiveDate: "2027-03-01", reason: "Customer asked for Cyber", expectedNetCents: 153000 }, brokerId);
+    await issue("Newco Labs Inc.", "founder@newco.test");
+
+    const journal = await journalReport("2027-07-01");
+
+    expect(journal.entries.map((e) => [e.policyNumber, e.lineDisplayId, e.description, e.debit, e.credit, e.amountCents])).toEqual([
+      ["CVL-2027-000001", "L-000001", "General Liability premium, Jan 1 2027 to Jan 1 2028 (365 days)", "receivable", "unearned", 365000],
+      ["CVL-2027-000001", "L-000002", "Cyber Liability premium, Mar 1 2027 to Jan 1 2028 (306 days)", "receivable", "unearned", 153000],
+      ["CVL-2027-000001", null, "Premium earned by Jul 1, 2027", "unearned", "earned", 242000],
+      ["CVL-2027-000002", "L-000003", "General Liability premium, Jan 1 2027 to Jan 1 2028 (365 days)", "receivable", "unearned", 365000],
+      ["CVL-2027-000002", null, "Premium earned by Jul 1, 2027", "unearned", "earned", 181000],
+    ]);
+    // Nothing is paid yet: customers owe the whole 883000; 423000 of it is earned, as the earned premium report says.
+    expect(journal.trialBalance.rows.map((r) => [r.account, r.debitCents, r.creditCents])).toEqual([
+      ["cash", 0, 0],
+      ["receivable", 883000, 0],
+      ["unearned", 0, 460000],
+      ["earned", 0, 423000],
+    ]);
+    expect(journal.trialBalance.totals).toEqual({ debitCents: 883000, creditCents: 883000 });
+  });
+
+  it("refuses a date that does not exist", async () => {
+    await expect(journalReport("2027-02-30")).rejects.toThrow(InvalidDateError);
   });
 });
 
