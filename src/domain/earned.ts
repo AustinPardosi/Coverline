@@ -10,7 +10,8 @@ export interface EarnedLine {
   coverageId: string;
   code: CoverageCode;
   premiumCents: Cents; // its charge, less any return premium
-  earnedCents: Cents; // proRata(annual, days used by asOf, termDays), as calc shows
+  earnedCents: Cents; // proRata(annual, days used by asOf, termDays), as calc shows, plus penaltyCents
+  penaltyCents: Cents; // what a short-rate cancellation kept beyond pro-rata: earned on the cancel date
   calc: Calc;
 }
 
@@ -18,7 +19,7 @@ export interface EarnedLine {
  * Policy premium, earned and unearned as of a date (the start of that day, like a cancel date).
  * The policy premium comes from the ledger: every charge, reversal and return premium. Earned is the same pro-rata
  * formula over the days each live coverage has run; a cancelled coverage stops earning where its return
- * premium's used days stop. So unearned as of D is exactly what a cancellation on D would return, and
+ * premium's used days stop, and earns what a short-rate cancellation kept on the cancel date. So unearned as of D is exactly what a pro-rata cancellation on D would return, and
  * once every coverage has ended, earned equals the policy premium to the cent.
  */
 export function earnedPremium(s: Pick<PolicyState, "policy" | "coverages" | "entries">, asOf: IsoDate) {
@@ -26,14 +27,21 @@ export function earnedPremium(s: Pick<PolicyState, "policy" | "coverages" | "ent
   const { termDays } = s.policy;
   const lines: EarnedLine[] = s.coverages.map((coverage) => {
     const own = s.entries.filter((e) => e.coverageId === coverage.id && PREMIUM.has(e.type));
-    const stops = own.find((e) => e.type === "return_premium")?.calc?.to ?? coverage.endDate;
+    const returned = own.find((e) => e.type === "return_premium");
+    const stops = returned?.calc?.to ?? coverage.endDate;
     const to = clamp(asOf, coverage.effectiveDate, stops);
     const coveredDays = daysBetween(coverage.effectiveDate, to);
+    // Pro-rata returns leave nothing over: charged - returned is exactly the pro-rata earned amount.
+    const penaltyCents =
+      returned?.calc?.chargedCents !== undefined && asOf >= returned.effectiveDate
+        ? returned.calc.chargedCents + returned.amountCents - proRata(coverage.annualPremiumCents, returned.calc.coveredDays, termDays)
+        : 0;
     return {
       coverageId: coverage.id,
       code: coverage.code,
       premiumCents: sum(own),
-      earnedCents: proRata(coverage.annualPremiumCents, coveredDays, termDays),
+      earnedCents: proRata(coverage.annualPremiumCents, coveredDays, termDays) + penaltyCents,
+      penaltyCents,
       calc: { annualPremiumCents: coverage.annualPremiumCents, coveredDays, termDays, from: coverage.effectiveDate, to },
     };
   });

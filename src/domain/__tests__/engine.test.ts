@@ -706,6 +706,106 @@ describe("payableNowCents: amount due minus payments still pending", () => {
   });
 });
 
+describe("planCancellation, short-rate: the insured asked to cancel", () => {
+  const amounts = (plan: Plan) => plan.entries.map((e) => [e.type, e.amountCents]);
+  const shortRate = (book: Book, cancelDate: string) => planCancellation(book.state, { cancelDate, basis: "short_rate" });
+
+  it("cancel Jul 1, fully paid: 90% of each pro-rata return comes back, GL -165600, Cyber -82800, refund 248400", () => {
+    const book = scenario();
+    const [gl, cyber] = [book.coverage("GL"), book.coverage("CYBER")];
+    const plan = shortRate(book, "2027-07-01");
+
+    expect(plan.entries).toEqual([
+      {
+        type: "return_premium",
+        amountCents: -165600,
+        effectiveDate: "2027-07-01",
+        coverageRef: gl.id,
+        calc: { annualPremiumCents: 365000, coveredDays: 181, termDays: 365, from: "2027-01-01", to: "2027-07-01", chargedCents: 365000, rule: "short_rate" },
+        description: "General Liability return premium, Jul 1 2027 to Jan 1 2028 (184 unused days), short-rate 90%",
+      },
+      {
+        type: "return_premium",
+        amountCents: -82800,
+        effectiveDate: "2027-07-01",
+        coverageRef: cyber.id,
+        calc: { annualPremiumCents: 182500, coveredDays: 122, termDays: 365, from: "2027-03-01", to: "2027-07-01", chargedCents: 153000, rule: "short_rate" },
+        description: "Cyber Liability return premium, Jul 1 2027 to Jan 1 2028 (184 unused days), short-rate 90%",
+      },
+    ]);
+    expect(plan.netCents).toBe(-248400);
+    expect(plan.refundCents).toBe(248400);
+  });
+
+  it("cancel Feb 1: GL keeps the 25% minimum earned premium (-273750); Cyber had not started and returns all 153000; refund 426750", () => {
+    const plan = shortRate(scenario(), "2027-02-01");
+    expect(amounts(plan)).toEqual([["return_premium", -273750], ["return_premium", -153000]]);
+    expect(plan.entries[0]).toMatchObject({
+      calc: { coveredDays: 31, chargedCents: 365000, rule: "minimum_earned" },
+      description: "General Liability return premium, Feb 1 2027 to Jan 1 2028 (334 unused days), 25% minimum earned",
+    });
+    expect(plan.entries[1].calc).not.toHaveProperty("rule");
+    expect(plan.refundCents).toBe(426750);
+  });
+
+  it("flat on the term start: nothing was used, so everything comes back, GL -365000", () => {
+    const book = new Book();
+    book.pay();
+    expect(amounts(shortRate(book, "2027-01-01"))).toEqual([["return_premium", -365000]]);
+  });
+
+  it("pro-rata stays the default and the broker's or insurer's basis: the golden -184000 / -92000", () => {
+    const book = scenario();
+    expect(planCancellation(book.state, { cancelDate: "2027-07-01", basis: "pro_rata" })).toEqual(planCancellation(book.state, { cancelDate: "2027-07-01" }));
+  });
+
+  it("the earned premium report: pro-rata until Jul 1, then everything the insurer kept, including 18400 + 9200 over pro-rata", () => {
+    const book = scenario();
+    book.post(shortRate(book, "2027-07-01"));
+
+    expect(earnedPremium(book.state, "2027-06-01")).toMatchObject({ premiumCents: 269600, earnedCents: 197000 }); // GL 151000, Cyber 46000
+    const after = earnedPremium(book.state, "2027-07-01");
+    expect(after).toMatchObject({ premiumCents: 269600, earnedCents: 269600, unearnedCents: 0 });
+    expect(after.lines.map((l) => [l.code, l.earnedCents, l.penaltyCents])).toEqual([
+      ["GL", 199400, 18400],
+      ["CYBER", 70200, 9200],
+    ]);
+  });
+
+  it("reinstating a short-rate cancellation gives back what was kept: net +248400, the policy premium is whole again", () => {
+    const book = scenario();
+    book.post(shortRate(book, "2027-07-01"));
+    book.state.policy.status = "cancelled";
+    for (const c of book.state.coverages) c.endDate = "2027-07-01";
+    book.refund(248400, "succeeded");
+    const plan = planReinstatement(book.state);
+    expect(plan.netCents).toBe(248400);
+    expect(plan.entries.filter((e) => e.type === "premium_reversal" && e.amountCents > 0).map((e) => e.amountCents)).toEqual([165600, 82800]);
+  });
+
+  it.each([
+    [100000, "2027-01-01", 365],
+    [100001, "2028-01-01", 366],
+  ])("property, annual %i from %s (%i days): never returns more than pro-rata, always keeps 25% once in force, earned never goes down", (annual, termStart, termDays) => {
+    const book = new Book(termStart);
+    book.state.coverages[0].annualPremiumCents = annual;
+    book.state.entries[0].amountCents = annual;
+
+    let previousEarned = -1;
+    for (let usedDays = 0; usedDays < termDays; usedDays++) {
+      const cancelDate = new Date(Date.parse(termStart) + usedDays * 86_400_000).toISOString().slice(0, 10);
+      const earned = annual + planCancellation(book.state, { cancelDate, basis: "short_rate" }).netCents;
+      if (usedDays === 0) expect(earned, cancelDate).toBe(0);
+      else {
+        expect(earned, cancelDate).toBeGreaterThanOrEqual(proRata(annual, usedDays, termDays));
+        expect(earned, cancelDate).toBeGreaterThanOrEqual(proRata(annual, 25, 100));
+      }
+      expect(earned, cancelDate).toBeGreaterThanOrEqual(previousEarned);
+      previousEarned = earned;
+    }
+  });
+});
+
 describe("earnedPremium: policy premium, earned and unearned as of a date", () => {
   it("as of Jul 1 the unearned premium is exactly what a Jul 1 cancellation returns", () => {
     const report = earnedPremium(scenario().state, "2027-07-01");

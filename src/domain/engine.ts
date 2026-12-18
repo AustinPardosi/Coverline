@@ -3,8 +3,8 @@
 import { daysBetween, formatDay, termEnd } from "./dates";
 import { InvalidCoverageError, InvalidDateError, PendingPaymentError, PolicyNotActiveError, PolicyNotCancelledError, SameDateError } from "./errors";
 import { proRata } from "./money";
-import { GL_LIMITS, type GlLimit, RATING_V1, RATING_VERSION } from "./rating";
-import type { Coverage, CoverageCode, Cents, IsoDate, LedgerEntry, NewCoverage, Payment, Plan, PlannedEntry, PolicyState, Refund, StatementRow } from "./types";
+import { GL_LIMITS, type GlLimit, RATING_V1, RATING_VERSION, SHORT_RATE } from "./rating";
+import type { CancellationBasis, CancellationRule, Coverage, CoverageCode, Cents, IsoDate, LedgerEntry, NewCoverage, Payment, Plan, PlannedEntry, PolicyState, Refund, StatementRow } from "./types";
 
 const sum = (entries: { amountCents: Cents }[]) => entries.reduce((total, e) => total + e.amountCents, 0);
 const later = (a: IsoDate, b: IsoDate) => (a > b ? a : b);
@@ -199,7 +199,7 @@ export function planRenewal(s: PolicyState): Plan & { termStart: IsoDate; termEn
  * earned = proRata(annual, used days, term days), so charged - returned = earned to the cent.
  * The policy is cancelled once this posts, whatever the cancel date.
  */
-export function planCancellation(s: PolicyState, input: { cancelDate: IsoDate }): Plan & { refundCents: Cents } {
+export function planCancellation(s: PolicyState, input: { cancelDate: IsoDate; basis?: CancellationBasis }): Plan & { refundCents: Cents } {
   requireActive(s);
   const pending = s.payments.find((p) => p.status === "pending");
   if (pending) throw new PendingPaymentError(`Wait for ${pending.displayId} to settle before cancelling.`);
@@ -212,20 +212,33 @@ export function planCancellation(s: PolicyState, input: { cancelDate: IsoDate })
     const to = later(from, earlier(input.cancelDate, endDate)); // used days floored at 0
     const coveredDays = daysBetween(from, to);
     const earned = proRata(annualPremiumCents, coveredDays, termDays);
+    const { returnedCents, rule } = input.basis === "short_rate" && coveredDays > 0 ? shortRateReturn(chargedCents, earned) : { returnedCents: chargedCents - earned, rule: undefined };
     const unusedFrom = later(input.cancelDate, from);
+    const ruleNote = rule === "short_rate" ? `, short-rate ${SHORT_RATE.returnPercent}%` : rule === "minimum_earned" ? `, ${SHORT_RATE.minimumEarnedPercent}% minimum earned` : "";
     return {
       type: "return_premium",
-      amountCents: -(chargedCents - earned),
+      amountCents: -returnedCents,
       effectiveDate: input.cancelDate,
       coverageRef: coverage.id,
-      calc: { annualPremiumCents, coveredDays, termDays, from, to, chargedCents },
-      description: `${RATING_V1[code].name} return premium, ${formatDay(unusedFrom)} to ${formatDay(endDate)} (${daysBetween(unusedFrom, endDate)} unused days)`,
+      calc: { annualPremiumCents, coveredDays, termDays, from, to, chargedCents, ...(rule && { rule }) },
+      description: `${RATING_V1[code].name} return premium, ${formatDay(unusedFrom)} to ${formatDay(endDate)} (${daysBetween(unusedFrom, endDate)} unused days)${ruleNote}`,
     };
   }).filter((e) => e.amountCents !== 0); // nothing to return: no line (the ledger refuses a zero amount)
 
   const netCents = sum(entries);
   const refundCents = refundable(sum(s.entries) + netCents, s.refunds);
   return { entries, newCoverages: [], supersedeCoverageIds: [], netCents, refundCents };
+}
+
+/**
+ * Short-rate, for a coverage already in force: 90% of the pro-rata return comes back, unless that would leave less than
+ * the 25% minimum earned premium of its charge, which then caps the return. A coverage cancelled before it started
+ * (no used days) is flat: everything comes back, under either basis.
+ */
+function shortRateReturn(chargedCents: Cents, earnedCents: Cents): { returnedCents: Cents; rule: CancellationRule } {
+  const shortRate = proRata(chargedCents - earnedCents, SHORT_RATE.returnPercent, 100);
+  const atMost = chargedCents - proRata(chargedCents, SHORT_RATE.minimumEarnedPercent, 100);
+  return shortRate <= atMost ? { returnedCents: shortRate, rule: "short_rate" } : { returnedCents: atMost, rule: "minimum_earned" };
 }
 
 /**

@@ -1,4 +1,5 @@
 // UI-edge formatting. Money stays integer cents until here; dates stay 'YYYY-MM-DD' strings.
+import { SHORT_RATE } from "@/domain/rating";
 import type { Calc } from "@/domain/types";
 
 /** A policy transaction's type as the broker reads it (timeline, trace drawer). */
@@ -54,7 +55,12 @@ export function formatMoment(at: Date): string {
 export function formatFormula(calc: Calc, type?: string): string {
   const earned = `${formatMoney(calc.annualPremiumCents)} × ${calc.coveredDays} ÷ ${calc.termDays}`;
   if (calc.chargedCents !== undefined) {
-    const returned = `${formatMoney(calc.chargedCents)} − ${earned}`;
+    const charged = formatMoney(calc.chargedCents);
+    if (calc.rule === "short_rate") {
+      const returned = `${SHORT_RATE.returnPercent}% × (${charged} − ${earned})`;
+      return type === "premium_reversal" ? returned : `−${returned}`;
+    }
+    const returned = calc.rule === "minimum_earned" ? `${charged} − ${SHORT_RATE.minimumEarnedPercent}% × ${charged}` : `${charged} − ${earned}`;
     return type === "premium_reversal" ? returned : `−(${returned})`; // a reinstatement reverses a return premium
   }
   return type === "premium_reversal" ? `−(${earned})` : earned;

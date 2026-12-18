@@ -34,6 +34,13 @@ describe("formatFormula: how a premium line was computed", () => {
       "−($3,650.00 − $3,650.00 × 181 ÷ 365)",
     );
   });
+
+  it("a short-rate return premium is minus 90% of (charged − earned); at the minimum it keeps 25% of the charge", () => {
+    const calc = { annualPremiumCents: 365000, coveredDays: 181, termDays: 365, from: "2027-01-01", to: "2027-07-01", chargedCents: 365000 };
+    expect(formatFormula({ ...calc, rule: "short_rate" }, "return_premium")).toBe("−90% × ($3,650.00 − $3,650.00 × 181 ÷ 365)");
+    expect(formatFormula({ ...calc, coveredDays: 31, rule: "minimum_earned" }, "return_premium")).toBe("−($3,650.00 − 25% × $3,650.00)");
+    expect(formatFormula({ ...calc, rule: "short_rate" }, "premium_reversal")).toBe("90% × ($3,650.00 − $3,650.00 × 181 ÷ 365)"); // reinstated
+  });
 });
 
 describe("stripeDashboardUrl: test-mode links that open in the signed-in sandbox", () => {

@@ -17,3 +17,9 @@ export const GL_LIMITS = {
   "2M/4M": { limitLabel: "$2M per occurrence, $4M aggregate", annualCents: 547500 },
 } as const satisfies Record<string, { limitLabel: string; annualCents: Cents }>;
 export type GlLimit = keyof typeof GL_LIMITS;
+
+/**
+ * Short-rate cancellation, when the insured asks to cancel: 90% of the pro-rata return comes back (the insurer keeps
+ * 10% of the unused premium), and at least 25% of each coverage's charge stays earned once it has started.
+ */
+export const SHORT_RATE = { returnPercent: 90, minimumEarnedPercent: 25 } as const;

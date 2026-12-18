@@ -16,6 +16,8 @@ export type RefundStatus = "pending" | "succeeded" | "failed" | "canceled";
 /**
  * How a premium line was computed: proRata(annualPremiumCents, coveredDays, termDays) over [from, to).
  * A return premium also carries chargedCents: its amount is -(chargedCents - that pro-rata earned amount).
+ * A short-rate cancellation (the insured asked) names its rule: "short_rate" returns 90% of that amount,
+ * "minimum_earned" returns chargedCents less the 25% minimum earned premium (SHORT_RATE in rating.ts).
  */
 export interface Calc {
   annualPremiumCents: Cents;
@@ -24,7 +26,12 @@ export interface Calc {
   from: IsoDate;
   to: IsoDate;
   chargedCents?: Cents;
+  rule?: CancellationRule;
 }
+
+/** Who asked to cancel decides the rule: the insurer or broker = pro-rata, the insured = short-rate. */
+export type CancellationBasis = "pro_rata" | "short_rate";
+export type CancellationRule = "short_rate" | "minimum_earned";
 
 export interface Coverage {
   id: string;
