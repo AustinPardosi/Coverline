@@ -113,13 +113,14 @@ export const policies = pgTable(
     termStartDate: day("term_start_date").notNull(),
     termEndDate: day("term_end_date").notNull(), // exclusive
     termDays: integer("term_days").notNull(),
+    annualRevenueCents: cents("annual_revenue_cents").notNull(), // the insured's revenue, the rating exposure (RATING_V2)
     cancelEffectiveDate: day("cancel_effective_date"),
     renewalOfPolicyId: uuid("renewal_of_policy_id")
       .unique() // a policy is renewed once
       .references((): AnyPgColumn => policies.id),
     createdAt: moment("created_at"),
   },
-  (t) => [check("policies_term_check", sql`${t.termEndDate} > ${t.termStartDate}`)],
+  (t) => [check("policies_term_check", sql`${t.termEndDate} > ${t.termStartDate}`), check("policies_revenue_check", sql`${t.annualRevenueCents} > 0`)],
 );
 
 export const policyTransactions = pgTable(

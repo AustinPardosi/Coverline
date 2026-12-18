@@ -1,17 +1,15 @@
 import { CalendarDays, Hourglass, PiggyBank, ScrollText } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { AsOfForm, AsOfPresets } from "@/components/AsOfPicker";
 import { Money } from "@/components/Money";
 import { EmptyState } from "@/components/Section";
 import { StatusBadge } from "@/components/StatusBadge";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { reportDates } from "@/domain/earned";
 import { InvalidDateError } from "@/domain/errors";
-import { RATING_V1 } from "@/domain/rating";
+import { RATING } from "@/domain/rating";
 import { formatDate, formatFormula, formatMoney } from "@/lib/format";
-import { cn } from "@/lib/utils";
 import { requireRole } from "@/server/auth/guards";
 import { bookSpan, earnedPremiumReport } from "@/server/services/reportService";
 
@@ -56,49 +54,10 @@ export default async function Page({ searchParams }: PageProps<"/broker/earned-p
             Premium is earned day by day over each coverage&apos;s term. What is not earned yet is exactly what a cancellation on that date would give back.
           </p>
         </div>
-        <form className="flex items-end gap-2">
-          <label className="space-y-1.5">
-            <span className="block text-label text-ink-muted">As of the start of</span>
-            <Input type="date" name="asOf" defaultValue={asOf} required className="w-44" />
-          </label>
-          <Button type="submit" variant="outline">
-            Show
-          </Button>
-          {asOf !== today && (
-            <Button asChild variant="ghost">
-              <Link href={`/broker/earned-premium?asOf=${today}`}>Today</Link>
-            </Button>
-          )}
-        </form>
+        <AsOfForm path="/broker/earned-premium" asOf={asOf} today={today} />
       </div>
 
-      {(opening.presets.length > 0 || !picked) && (
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-          {opening.presets.length > 0 && (
-            <span className="flex flex-wrap items-center gap-1.5">
-              <span className="text-ink-muted">Quarter starts:</span>
-              {opening.presets.map((date) => (
-                <Link
-                  key={date}
-                  href={`/broker/earned-premium?asOf=${date}`}
-                  aria-current={date === asOf ? "true" : undefined}
-                  className={cn(
-                    "rounded-sm border px-2 py-0.5 font-mono text-xs",
-                    date === asOf ? "border-brand bg-brand text-white" : "border-line-strong text-ink hover:border-brand hover:text-brand",
-                  )}
-                >
-                  {formatDate(date)}
-                </Link>
-              ))}
-            </span>
-          )}
-          {!picked && asOf !== today && (
-            <span className="text-ink-muted">
-              Today, {formatDate(today)}, is {today < asOf ? "before every term starts" : "after every term ended"}, so the report opens on {formatDate(asOf)}.
-            </span>
-          )}
-        </div>
-      )}
+      <AsOfPresets path="/broker/earned-premium" asOf={asOf} today={today} presets={opening.presets} picked={picked} />
 
       {error && (
         <p role="alert" className="rounded-md border border-status-failed/30 bg-status-failed/5 px-4 py-3 text-sm text-status-failed">
@@ -174,7 +133,7 @@ export default async function Page({ searchParams }: PageProps<"/broker/earned-p
                     <TableCell className="space-y-1 font-mono text-xs text-ink-muted">
                       {p.lines.map((l) => (
                         <span key={l.coverageId} className="block">
-                          <span className="font-sans text-ink">{RATING_V1[l.code].name}</span> {formatFormula(l.calc)}
+                          <span className="font-sans text-ink">{RATING[l.code].name}</span> {formatFormula(l.calc)}
                           {l.penaltyCents > 0 && ` + ${formatMoney(l.penaltyCents)} kept by short-rate`} = {formatMoney(l.earnedCents)}
                         </span>
                       ))}

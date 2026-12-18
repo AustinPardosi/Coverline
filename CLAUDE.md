@@ -63,7 +63,7 @@ After any change in `src/domain/`, run `npm test`. Before saying a phase is done
 src/
   app/                 # pages, route handlers (webhooks, PDFs)
   components/          # TraceDrawer, StatementTable, PolicyTimeline, MoneyPreview, StatusBadge, Money
-  domain/              # PURE money logic: types, money, dates, rating, engine, statement + __tests__
+  domain/              # PURE money logic: types, money, dates, rating, engine, earned, commission, journal + __tests__
   server/
     db/                # schema, client, seed, reset
     services/          # policy, payment, refund, document, email, event, ai
@@ -85,7 +85,7 @@ docs/                  # SPEC.md, decision-log.md, PROMPTS.md, evidence/
 1. **Money is integer cents.** `$35.00` is `3500`. No floats in money math, no `toFixed` in calculations. Format only at the UI edge.
 2. **One formula:** `amount = roundHalfUp(annualPremiumCents * coveredDays / termDays)`, done with integers.
 3. **Days:** dates are `'YYYY-MM-DD'` strings, UTC math. Start date counts, end date does not. `termDays` = real days in the term (365, or 366 if it includes Feb 29). Every term is 12 months: end = `termEnd(start)` (same day next year, Feb 29 → Mar 1), shown but never entered, because the formula only holds for 12-month terms.
-4. **Rating `RATING_V1`:** `GL` = 365000 cents/year ($1M per occurrence, $2M aggregate). `CYBER` = 182500 cents/year ($1M aggregate). A limit change can move GL to $2M per occurrence, $4M aggregate = 547500 (`GL_LIMITS`). Copy the annual premium onto the coverage row when it is created.
+4. **Rating `RATING_V2`:** annual premium = `max(minimum, proRata(revenueCents, ratePerThousandCents × factorPercent, 100_000 × 100))`, on the policy's `annual_revenue_cents` (`rate()` in `rating.ts`). `GL` = 146 cents per $1,000 of revenue, minimum 100000 ($1M per occurrence, $2M aggregate). `CYBER` = 73 cents per $1,000, minimum 75000 ($1M aggregate). A limit change can move GL to $2M per occurrence, $4M aggregate at a 150% factor (`GL_LIMITS`). Acme's revenue, $2,500,000 (`DEMO_REVENUE_CENTS`), gives GL 365000, Cyber 182500, GL $2M/$4M 547500. Copy the annual premium onto the coverage row when it is created.
 5. **Ledger is append-only.** Never UPDATE or DELETE `ledger_entries` (a DB trigger refuses it). A correction = a `premium_reversal` of the coverage's one charge + one new `premium_charge` on a new coverage row (a coverage row has exactly one charge and at most one return premium; partial unique indexes enforce it).
 6. **Sign convention:** positive = customer owes more (`premium_charge`, `refund`). Negative = customer owes less (`premium_reversal`, `return_premium`, `payment`, `refund_reversal`). A reversal is the mirror of the line it reverses, so a reinstatement's reversal of a return premium is positive. Balance = sum of all lines. Positive = "Amount due", negative = "Credit".
 7. **Payments:** only a succeeded payment posts a `payment` line, when the PaymentIntent (retrieved from Stripe) is `succeeded`. Pending payments are shown and subtracted from "payable now" but never touch the ledger. Failed payments never post. Payments are always for the full payable amount, fixed when they start; paying more than is due is allowed and becomes a credit. The broker can cancel a stuck pending bank payment (`cancelPendingPayment`).
@@ -127,6 +127,9 @@ Policy CVL-2027-000001, term `2027-01-01` to `2028-01-01` (365 days).
 | Short-rate cancel 2027-07-01 (the insured asked), fully paid | GL -165600, Cyber -82800, refund 248400 |
 | Short-rate cancel 2027-02-01, fully paid | GL -273750 (25% minimum earned), Cyber -153000 (not started), refund 426750 |
 | Rounding property, annual 100000, every cancel date in term, 365- and 366-day terms | charged - returned = earned |
+| Rating, revenue $2,500,000 | GL 365000, Cyber 182500, GL $2M/$4M 547500 |
+| Rating, revenue $10,000,000 | GL 1460000, Cyber 730000 |
+| Rating, revenue $300,000 | GL rated 43800 → minimum 100000, Cyber rated 21900 → minimum 75000 |
  
 ---
  

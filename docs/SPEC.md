@@ -82,14 +82,20 @@ Every amount in Coverline comes from one formula, rounded once to the cent and s
 \text{amount} = \mathrm{round}\left(\frac{\text{annual premium} \times \text{covered days}}{\text{term days}}\right)
 ```
 
-**Rating table (`RATING_V1`)**
+**Rating table (`RATING_V2`, on annual revenue)**
 
-| Coverage | Limit | Annual premium | Per day (365-day term) |
-|---|---|---|---|
-| GL, General Liability | $1M per occurrence, $2M aggregate | $3,650.00 | $10.00 |
-| CYBER, Cyber Liability | $1M aggregate | $1,825.00 | $5.00 |
+The broker enters the insured's annual revenue when issuing; it is stored on the policy and rates every coverage on it, renewals and later additions included:
 
-A limit change (decision log, 2026-12-18 05:08) can move General Liability to $2M per occurrence, $4M aggregate at $5,475.00 a year (`GL_LIMITS`, 1.5 times).
+```math
+\text{annual premium} = \max\left(\text{minimum},\ \mathrm{round}\left(\frac{\text{revenue}}{\$1{,}000} \times \text{rate} \times \text{limit factor}\right)\right)
+```
+
+| Coverage | Limit | Rate per $1,000 of revenue | Minimum a year | Acme, $2,500,000 of revenue |
+|---|---|---|---|---|
+| GL, General Liability | $1M per occurrence, $2M aggregate | $1.46 | $1,000.00 | $3,650.00 ($10.00 a day) |
+| CYBER, Cyber Liability | $1M aggregate | $0.73 | $750.00 | $1,825.00 ($5.00 a day) |
+
+A limit change (decision log, 2026-12-18 05:08) can move General Liability to $2M per occurrence, $4M aggregate at a 150% factor: $5,475.00 a year for Acme (`GL_LIMITS`). The rates are chosen so Acme's revenue gives the same numbers as the flat `RATING_V1` table, so every golden number holds (decision log, 2026-12-18 14:35).
 
 The annual premium is copied onto each coverage row when it is created, so a later price change never alters an existing policy.
 
@@ -240,6 +246,7 @@ create table policies (
   term_start_date date not null,
   term_end_date date not null,                  -- exclusive
   term_days int not null,
+  annual_revenue_cents bigint not null check (annual_revenue_cents > 0), -- the rating basis (RATING_V2)
   cancel_effective_date date,
   renewal_of_policy_id uuid unique references policies(id), -- the policy this one renews; unique = renewed once
   created_at timestamptz not null default now(),
@@ -267,7 +274,7 @@ create table coverages (
   code coverage_code not null,
   limit_label text not null,
   annual_premium_cents bigint not null,
-  rating_version text not null,                 -- RATING_V1
+  rating_version text not null,                 -- RATING_V2 (RATING_V1 on rows issued before it)
   effective_date date not null,
   end_date date not null,                       -- exclusive: term end or cancel date
   created_by_transaction_id uuid not null references policy_transactions(id),
@@ -426,10 +433,10 @@ interface PlannedEntry {
 proRata(annualCents: Cents, days: number, termDays: number): Cents   // round half up, integers only
 daysBetween(from: IsoDate, to: IsoDate): number                       // UTC, end exclusive
 termEnd(start: IsoDate): IsoDate                                      // same day next year; Feb 29 -> Mar 1
-RATING_V1: Record<'GL' | 'CYBER', { annualCents: Cents; limitLabel: string }>
+rate(code: 'GL' | 'CYBER', revenueCents: Cents, limit?: '1M/2M' | '2M/4M'): { ratedCents; minimumCents; annualCents; ... } // RATING_V2
 
 // src/domain/engine.ts
-planIssue(input: { termStart: IsoDate; includeCyber: boolean }): Plan & { termEnd: IsoDate; termDays: number }
+planIssue(input: { termStart: IsoDate; includeCyber: boolean; annualRevenueCents: Cents }): Plan & { termEnd: IsoDate; termDays: number }
 planAddCoverage(s: PolicyState, input: { code: 'CYBER'; effectiveDate: IsoDate }): Plan
 planCorrection(s: PolicyState, input: { coverageId: string; newEffectiveDate: IsoDate }): Plan
 planCancellation(s: PolicyState, input: { cancelDate: IsoDate }): Plan & { refundCents: Cents }
@@ -489,7 +496,7 @@ Coverline connects **two external services, both in sandbox mode**: Stripe for m
 |---|---|---|---|
 | Stripe | Test mode keys (`sk_test_`) in a US sandbox | Customers, card payments (Checkout), bank payments (PaymentIntents), refunds, webhooks | Live sandbox |
 | Mailtrap | Email Sandbox (captures every email in a test inbox, no domain needed) | Sends declarations, endorsement and cancellation PDFs; reads the sandbox back by API to confirm each one landed | Live sandbox |
-| Rating engine | None, in-app `RATING_V1` | Annual prices | Simulated |
+| Rating engine | None, in-app `RATING_V2` | Annual prices from revenue | Simulated |
 | PDF generation | None, in-app `@react-pdf/renderer` | Declarations, endorsement, cancellation notice | In-app |
 | Underwriting | None | Every application is auto-approved | Simulated |
 | OpenRouter | None, real API (free model if one supports structured outputs, else a few cents) | AI helpers: Email to action, Explain my bill | Optional extra |
@@ -778,9 +785,10 @@ Seven screens. Broker screens should feel like an internal tool people live in a
 |---|---|---|
 | `/login` | Both | Email and password, plus “Continue as broker” and “Continue as policyholder” buttons |
 | `/broker` | Broker | KPI strip (active policies, premium, total due, total credit); open change requests, oldest first; policy table with search: number, insured, status, term, coverages, balance, last activity; “New policy” button |
-| `/broker/customers/new` | Broker | One form: customer details, term start, term end (start + 1 year, shown, not editable), GL (always), Cyber (optional from day one); live premium preview on the right; submit = T1, then a confirmation showing the new policyholder login |
+| `/broker/customers/new` | Broker | One form: customer details, annual revenue (with each coverage's rating worksheet line), term start, term end (start + 1 year, shown, not editable), GL (always), Cyber (optional from day one); live premium preview on the right; submit = T1, then a confirmation showing the new policyholder login |
 | `/broker/policies/[id]` | Broker | Policy workspace (below) |
 | `/broker/integrations` | Broker | Integration log: time, provider, direction, type, external ID, outcome badge, linked payment, refund or email; filters; expandable JSON; “Replay” on inbound rows |
+| `/broker/journal` | Broker | Journal: every ledger line as a double entry (Premium receivable against Cash at Stripe or Unearned premium, by its sign), each policy's earning as of a date, and the trial balance of the four accounts, each with the screen it ties out with. Under **Reports** with the earned premium report, commissions and reconciliation |
 | `/broker/commissions` | Broker | Commission report: every transaction with its premium and 15% of it (negative = chargeback), totals for premium, commission and chargebacks |
 | `/account` | Policyholder | One card per policy: status, coverage in words, big “Amount due”, Pay by card / Pay by bank (test), pending payment notice, latest document |
 | `/account/policies/[id]` | Policyholder | Coverage beside the amount due and Pay buttons, then tabs: Statement (“Why this amount?” on every line, Explain my bill, PDF), History, Payments, Documents, Certificates, Ask for a change (with each request's status and the broker's answer) |
@@ -1080,7 +1088,7 @@ Rule of thumb: every day earlier adds $5.00, every day later removes $5.00.
 
 | Left out | Why | How I would add it |
 |---|---|---|
-| Exposure-based rating and the premium audit | A flat annual rate keeps the scenario math explainable in one sentence | Rate GL on revenue ÷ $1,000 × rate × limit factor with a minimum premium, then true it up at year end against audited revenue with an `audit` transaction (reverse and re-bill, like every change) |
+| The premium audit | Revenue is rated as the broker enters it at issue | True the premium up at year end against audited revenue with an `audit` transaction (reverse and re-bill, like every change) |
 | Installment billing | One full payment keeps “amount due” simple | A billing schedule table; each installment becomes a receivable; payments apply oldest first |
 | Taxes and fees | State premium taxes vary by state and line | Separate ledger line types (`tax`, `fee`) so premium math stays untouched |
 
@@ -1093,7 +1101,7 @@ Rule of thumb: every day earlier adds $5.00, every day later removes $5.00.
 - *Why cents as integers?* Decimals in floating point drift; $0.10 + $0.20 is not exactly $0.30.
 - *Leap years?* Term days are the real days in the term, so a term with Feb 29 divides by 366.
 - *Effective date vs recorded date?* Effective is when it counts in the real world; recorded is when we learned it. Math uses effective; history shows both.
-- *How would this run in production?* Webhooks onto a queue; an outbox table for emails and refunds instead of after-commit calls; a full double-entry chart of accounts (premium receivable, unearned premium, cash); a daily job that reconciles Stripe balance transactions against the ledger.
+- *How would this run in production?* Webhooks onto a queue; an outbox table for emails and refunds instead of after-commit calls; the double entry the Journal page derives, stored with each line and extended with taxes and commission payable; a daily job that reconciles Stripe balance transactions against the ledger.
 - *What did AI do?* Be specific: what you generated, what you designed, what you checked by hand. The money engine and its tests are the parts to own completely.
 
 - *What if the AI suggestion is wrong?* It can only pre-fill a form. The engine computes the amount, the broker sees the preview and confirms, and the suggestion, its quote and the outcome are logged. With AI off, every flow still works.

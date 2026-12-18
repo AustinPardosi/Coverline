@@ -15,7 +15,7 @@
 [![Postgres](https://img.shields.io/badge/Postgres-Neon-4169e1?logo=postgresql&logoColor=white)](drizzle/)
 [![Stripe](https://img.shields.io/badge/Stripe-test_mode-635bff?logo=stripe&logoColor=white)](#integrations)
 [![Mailtrap](https://img.shields.io/badge/Mailtrap-Email_Sandbox-22d172)](#integrations)
-[![Tests](https://img.shields.io/badge/tests-300_passing-e8a33d?logo=vitest&logoColor=white)](#testing)
+[![Tests](https://img.shields.io/badge/tests-336_passing-e8a33d?logo=vitest&logoColor=white)](#testing)
 
 **[Live app](https://coverline-beta.vercel.app)** · **[Video](#try-it)** · **[Reviewer path](#reviewer-path-2-minutes)** · **[Decision log](docs/decision-log.md)** · **[Spec](docs/SPEC.md)**
 
@@ -154,6 +154,9 @@ Rule of thumb: every day earlier adds $5.00, and every day later takes $5.00 off
 - **Integration log** of every Stripe and Mailtrap call, with **Replay**
 - **Stripe reconciliation:** every payment and refund checked against Stripe (status, amount, the ledger lines it should have posted); a missed webhook is repaired with one click, the webhook's own way
 - **Earned premium report:** policy premium, earned and unearned for the whole book as of any date, each figure with its formula. It opens inside the book's terms, with the quarter starts one click away
+- **Journal:** the ledger as double entry. Every line is one journal entry, read from its sign: Premium receivable against Cash at Stripe for money, against Unearned premium for premium. Each policy's earning moves unearned to earned as of any date, and the trial balance shows debits equal to credits. Each account ties out with another screen: receivable with the policy balances, earned and unearned with the earned premium report, cash with Stripe through reconciliation
+- **Rating worksheet:** the broker enters the insured's annual revenue when issuing, and each coverage is rated on it: revenue ÷ $1,000 × rate × limit factor, or the minimum premium. The new-policy form shows the worksheet line as you type; the declarations PDF and the trace drawer show it for every charge
+- **Reports** in the header holds the earned premium report, the journal, commissions and reconciliation as tabs
 - **Commission report:** 15% of the premium every transaction wrote. Returned premium takes its share back as a chargeback, and a reinstatement pays it again
 - **Documents** tab: PDFs, email status, **Check emails**, **Resend**
 - **Certificates of insurance:** proof of coverage for a customer or landlord, with additional insured on General Liability. Each has a public link that tells the holder whether the policy still matches it, or was changed, cancelled or expired
@@ -435,7 +438,7 @@ Two external services, both in sandbox mode, carry the workflow end to end:
 | **Stripe** | Test mode, US sandbox, API `2026-11-18.endive`, `stripe` 23 | Customers, card payments (Checkout), bank payments (ACH PaymentIntents), refunds, 9 webhook events | **Live sandbox** |
 | **Mailtrap** | Email Sandbox, `mailtrap` 6 | Emails the declarations, endorsement and cancellation PDFs, then reads the sandbox back by API to confirm each one landed (`captured`) | **Live sandbox** |
 | OpenRouter | Real API, JSON-schema output | Email to action and Explain my bill | Optional extra |
-| Rating | In-app `RATING_V1` | GL $3,650.00 a year, Cyber $1,825.00 a year | Simulated |
+| Rating | In-app `RATING_V2` | Rates each coverage on the insured's annual revenue: GL $1.46 and Cyber $0.73 per $1,000, minimums $1,000.00 and $750.00 | Simulated |
 | Underwriting | None | Every application is approved | Simulated |
 | PDFs | In-app `@react-pdf/renderer` | Rendered once, stored, attached to the email and served for download, so the document never changes after the fact | In-app |
 
@@ -479,9 +482,9 @@ Rules that matter are enforced as low in the stack as possible, so a bug in one 
 ## Testing
 
 ```text
-src/domain/__tests__       114 tests   engine + money + earned premium + commission: every golden number, exact to the cent
-src/lib/__tests__           17 tests   formatting (cents, signs, UTC dates, Stripe dashboard links)
-src/server/**/__tests__    181 tests   services on a real Postgres 18 (Docker); Stripe, Mailtrap and OpenRouter faked at the boundary
+src/domain/__tests__       130 tests   engine + money + rating + earned premium + commission + journal: every golden number, exact to the cent
+src/lib/__tests__           21 tests   formatting (cents, signs, UTC dates, rating worksheet lines, Stripe dashboard links)
+src/server/**/__tests__    185 tests   services on a real Postgres 18 (Docker); Stripe, Mailtrap and OpenRouter faked at the boundary
 ```
 
 CI (GitHub Actions, `.github/workflows/ci.yml`) runs typecheck, lint and every test, services included on a Postgres 18 container, on each push to `main` and each pull request.
@@ -543,7 +546,7 @@ npm run dev                  # http://localhost:3000
 
 ```bash
 npm run test:db              # Postgres 18 in Docker on 127.0.0.1:54329, used only by the service tests
-npm test                     # 312 tests
+npm test                     # 325 tests
 npm run typecheck && npm run lint
 ```
 
@@ -565,10 +568,10 @@ npm run typecheck && npm run lint
 | Short-rate is one flat rule (90% back, 25% minimum earned), not a state's short-rate table | It is the common approximation and stays explainable line by line | The table by days in force, per state and product. Only `shortRateReturn` in the engine changes |
 | One payment for the full amount, no installments | Keeps "amount due" unambiguous | A billing schedule, where each installment is a receivable and payments apply oldest first |
 | No taxes or fees | State premium taxes vary by state and line | New ledger line types (`tax`, `fee`), so premium math stays untouched |
-| One product, rated by a fixed table | Rating isn't the point of Track 1 | Versioned rating tables per state and class; each coverage row already stores the rating version it was priced with |
+| One product, rated on revenue only | Rating isn't the point of Track 1; one exposure keeps the worksheet one line | Rates per state and class, and a year-end premium audit against audited revenue; each coverage row already stores the rating version it was priced with |
 | Each policy has its own balance | Matches how a statement is read | A customer-level account across policies |
 | Side effects run after commit in the same request | Enough at this volume, and every call is logged | An outbox table and a queue for emails, refunds and webhooks |
-| A signed single-column ledger | Easy to read and to trace | Full double entry (premium receivable, unearned premium, cash). The earned premium report already computes the unearned figure that account would hold |
+| A signed single-column ledger; double entry is derived (the Journal page), not stored | One posting rule keeps the books and every statement from drifting apart | Store each journal entry with its line in the same transaction, and add accounts for taxes, commission payable and a refunds-in-transit clearing account |
 | Reconciliation runs when the broker clicks it | One Stripe read per row is cheap at this size, and a person decides each repair | A scheduled run that alerts on a mismatch, and matching Stripe balance transactions to payouts |
 | 12-month terms only; the end date is derived, never entered | `annual × covered days ÷ term days` only holds for a 12-month term | Short and long terms rated as `annual × days ÷ 365`, with the term length stored on the policy |
 | Only the Cyber add-on's effective date can be corrected | General Liability always starts on the term start, so moving it means a different term | Correcting the term itself: cancel flat and reissue, linked as one change |

@@ -20,7 +20,7 @@ import { StatusBadge } from "@/components/StatusBadge";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { GL_LIMITS, RATING_V1, SHORT_RATE } from "@/domain/rating";
+import { GL_LIMITS, type GlLimit, rate, RATING, SHORT_RATE } from "@/domain/rating";
 import { DEMO_PASSWORD } from "@/lib/demo";
 import { DOCUMENT_KIND, formatDate, formatMoment, formatMoney, stripeDashboardUrl, TRANSACTION_LABEL } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -136,7 +136,7 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
               </p>
               <p className="flex items-center gap-2 text-sm text-ink-muted">
                 <CalendarDays className="size-4" strokeWidth={1.75} />
-                Term {formatDate(policy.termStart)} to {formatDate(policy.termEnd)} · {policy.termDays} days
+                Term {formatDate(policy.termStart)} to {formatDate(policy.termEnd)} · {policy.termDays} days · revenue {formatMoney(policy.annualRevenueCents).replace(/\.00$/, "")}
                 {ws.policy.renewalOf && (
                   <>
                     {" · "}renewal of{" "}
@@ -191,7 +191,7 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
                 <Field label="Coverage">
                   <select name="code" className="h-9 w-full rounded-sm border border-line-strong bg-surface px-2.5 text-sm">
                     <option value="CYBER">
-                      {RATING_V1.CYBER.name}, {RATING_V1.CYBER.limitLabel}, {formatMoney(RATING_V1.CYBER.annualCents)} a year
+                      {RATING.CYBER.name}, {RATING.CYBER.limitLabel}, {formatMoney(rate("CYBER", policy.annualRevenueCents).annualCents)} a year
                     </option>
                   </select>
                 </Field>
@@ -293,7 +293,7 @@ export default async function PolicyWorkspacePage({ params, searchParams }: Page
                   <select name="limit" defaultValue={limits?.limit ?? (liveGl.at(-1)?.limitLabel === GL_LIMITS["2M/4M"].limitLabel ? "1M/2M" : "2M/4M")} className="h-9 w-full rounded-sm border border-line-strong bg-surface px-2.5 text-sm">
                     {Object.entries(GL_LIMITS).map(([key, o]) => (
                       <option key={key} value={key}>
-                        {o.limitLabel}, {formatMoney(o.annualCents)} a year
+                        {o.limitLabel}, {formatMoney(rate("GL", policy.annualRevenueCents, key as GlLimit).annualCents)} a year
                       </option>
                     ))}
                   </select>

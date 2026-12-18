@@ -9,13 +9,14 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { signOut } from "@/server/actions/authActions";
 
-type NavLink = { href: string; label: string; icon: ReactNode };
+type NavLink = { href: string; label: string; icon: ReactNode; also?: readonly string[] }; // also: more paths the link stands for
 
 /** `width` is the area's content width, so the header lines up with the page under it. */
 export function AppHeader({ name, role, links, width }: { name: string; role: string; links: NavLink[]; width: "max-w-7xl" | "max-w-4xl" }) {
   const pathname = usePathname();
   // The most specific link under the current path is the active one: /broker/integrations is not "Policies".
-  const active = links.filter((l) => pathname === l.href || pathname.startsWith(`${l.href}/`)).sort((a, b) => b.href.length - a.href.length)[0];
+  const under = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
+  const active = links.filter((l) => [l.href, ...(l.also ?? [])].some(under)).sort((a, b) => b.href.length - a.href.length)[0];
   const initials = name
     .split(/\s+/)
     .map((word) => word[0])
@@ -49,7 +50,7 @@ export function AppHeader({ name, role, links, width }: { name: string; role: st
           <span title="Stripe and Mailtrap sandboxes: no real money moves" className="hidden rounded-full bg-marigold px-2.5 py-0.5 text-label whitespace-nowrap text-on-marigold md:inline">
             Test mode
           </span>
-          {/* The name sits in the avatar's tooltip: six nav links leave no room for it beside them. */}
+          {/* The name sits in the avatar's tooltip: the nav links need the room. */}
           <span title={`${name} · ${role}`} className="flex size-8 items-center justify-center rounded-full bg-brand text-xs font-semibold text-on-brand">
             <span aria-hidden>{initials}</span>
             <span className="sr-only">

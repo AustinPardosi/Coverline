@@ -91,7 +91,17 @@ _Avoid_: reactivation, un-cancel
 ## Money
 
 **Annual premium**:
-The price of a coverage for a full term, fixed when the coverage is created.
+The price of a coverage for a full term, fixed when the coverage is created. Rated on the policy's annual revenue.
+
+**Annual revenue**:
+The insured's yearly revenue, entered by the broker at issue and stored on the policy: what the rating table rates on. A renewal keeps it.
+_Avoid_: exposure (in the UI), sales
+
+**Rating worksheet**:
+How an annual premium was rated: revenue ÷ $1,000 × the coverage's rate × the limit factor, or the coverage's minimum premium if that is higher.
+
+**Minimum premium**:
+The lowest annual premium a coverage is sold for, whatever the revenue: $1,000.00 for General Liability, $750.00 for Cyber Liability. Not the same as the minimum earned premium.
 
 **Covered days**:
 The days a coverage is in force: its effective date counts, its end date does not.
@@ -119,7 +129,13 @@ _Avoid_: written premium, earned premium to date
 The premium for days actually covered, as of a date. On a cancelled policy, or once its term is over, it equals the policy premium.
 
 **Unearned premium**:
-The policy premium less the earned premium, as of a date: cover still to give, and exactly what a cancellation on that date would return.
+The policy premium less the earned premium, as of a date: cover still to give, and exactly what a pro-rata cancellation on that date would return.
+
+**Journal**:
+The ledger read as double-entry accounting: each line is one entry between Premium receivable and either Cash at Stripe or Unearned premium, plus the premium earned by a date. Derived from the lines, never stored.
+
+**Trial balance**:
+Each journal account's net as of a date, on its debit or credit side. Debits always equal credits.
 
 **Commission**:
 The broker's pay: 15% of the premium each transaction writes, rounded half up to the cent on its size. A transaction that lowers the premium gives a negative commission, a chargeback, so a charge and its reversal net to zero commission.

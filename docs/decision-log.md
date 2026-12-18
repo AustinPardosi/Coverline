@@ -2,6 +2,20 @@
 
 Newest at the top. Times are local (WIB, UTC+7). Entries marked "planning" were made on 2026-12-17 while writing the spec, before the 48-hour trial window started; their exact times were not recorded.
 
+## 2026-12-18 14:35 · Rating worksheet: premiums rated on annual revenue (RATING_V2)
+The flat price table was the most obvious simplification left. Commercial General Liability is commonly rated on an exposure base such as revenue, so:
+- **One exposure, revenue, stored on the policy.** The broker enters it in whole dollars at issue (up to $1,000,000,000); Add coverage, Change limits and renewal rate on the same figure. No premium audit yet: the revenue is taken as entered.
+- **Annual premium = max(minimum, revenue ÷ $1,000 × rate × limit factor)**, rounded half up in integer cents through the same `proRata`. GL $1.46 and Cyber $0.73 per $1,000, minimums $1,000.00 and $750.00, $2M/$4M at 150%.
+- **Rates chosen so nothing already posted moves.** At Acme's $2,500,000 the table gives the old $3,650.00 / $1,825.00 / $5,475.00, so every golden number and every coverage row priced with `RATING_V1` stays right. Migration 0008 gives existing policies that revenue, then drops the default so new policies must state theirs.
+- **Shown where the money is explained.** The new-policy form shows the worksheet line per coverage as the broker types, the declarations PDF has a "How the annual premium is rated" section, and the trace drawer adds a "Rated on revenue" fact to each premium charge (left out when today's table would not give the premium on the row, so an older rating is never misexplained).
+
+## 2026-12-18 14:20 · Journal: double entry derived from the ledger
+The README listed full double entry as a next step. It is now a page, derived rather than stored:
+- **One posting rule, by sign.** A positive line debits Premium receivable, a negative one credits it; the other side is Cash at Stripe for payments, refunds and refund reversals, and Unearned premium for every premium line. A reinstatement's positive reversal of a return premium falls out of the same rule. Each policy's premium earned by the date (the earned premium report's figure) moves Unearned to Earned.
+- **Derived, not stored.** The ledger stays the single source; a stored journal could drift from it. The trial balance balances by construction, and each account ties out with a screen the app already has: receivable with the policy balances, earned and unearned with the earned premium report, cash with Stripe through reconciliation.
+- **Every line posted so far, earning as of the date.** Lines are not filtered by date: they are recorded in 2026 for 2027 terms, so an "as recorded on" cut would show nothing useful in the demo.
+- **Reports in one place.** Seven header links did not fit, so the earned premium report, journal, commissions and reconciliation share a "Reports" link and a tab strip (a route group: their URLs are unchanged).
+
 ## 2026-12-18 14:15 · Short-rate cancellation when the insured asks
 Cancellation was pro-rata only. The user chose the rule: 90% of the pro-rata return comes back, with a 25% minimum earned premium. The rest is ours:
 - **Who asked decides the basis.** The broker picks it in the cancel dialog: the insurer or broker = pro-rata (the default, so every golden number and the reviewer path are unchanged), the insured = short-rate. It travels in the transaction's input and in each return premium's `calc.rule`, so the trace, the notice PDF and the reports explain the line from the line itself.

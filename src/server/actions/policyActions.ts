@@ -27,6 +27,11 @@ const IssueInput = z.object({
   industry: optionalText,
   termStartDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick the term start."),
   includeCyber: z.preprocess((v) => v === "on", z.boolean()),
+  annualRevenue: z.coerce // whole dollars: cents = dollars x 100, an integer
+    .number("Enter the customer's annual revenue.")
+    .int("Enter the annual revenue in whole dollars.")
+    .min(1, "Enter the customer's annual revenue.")
+    .max(1_000_000_000, "Revenue over $1,000,000,000 needs a quote, not this form."),
   expectedNetCents: z.coerce.number().int(),
 });
 
@@ -36,10 +41,10 @@ export async function createCustomerAndIssuePolicy(_prev: ActionResult<never> | 
   const input = IssueInput.safeParse(Object.fromEntries(formData));
   if (!input.success) return { ok: false, error: { code: "invalid_input", message: input.error.issues[0].message } };
 
-  const { termStartDate, includeCyber, expectedNetCents, ...customer } = input.data;
+  const { termStartDate, includeCyber, annualRevenue, expectedNetCents, ...customer } = input.data;
   let policyId: string;
   try {
-    ({ policyId } = await policyService.issuePolicy({ customer, termStartDate, includeCyber, expectedNetCents }, session.userId));
+    ({ policyId } = await policyService.issuePolicy({ customer, termStartDate, includeCyber, annualRevenueCents: annualRevenue * 100, expectedNetCents }, session.userId));
   } catch (error) {
     return toFailure(error);
   }
